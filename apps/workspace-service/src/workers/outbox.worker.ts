@@ -14,6 +14,13 @@ export const startOutboxWorker = () => {
     try {
       running = true;
 
+      // Recovery failures must not block publishing, so it has its own catch.
+      try {
+        await outboxEventService.recoverStaleEvents();
+      } catch (error) {
+        logger.error(`Outbox stale recovery failed:, ${error}`);
+      }
+
       await outboxEventService.processPendingEvents();
     } catch (error) {
       logger.error(`Outbox worker failed:, ${error}`);

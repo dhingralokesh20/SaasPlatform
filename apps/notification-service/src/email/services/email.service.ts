@@ -5,7 +5,7 @@ import type { EncryptedOtpEnvelope } from "../../utils/otp-encryption.util";
 
 class EmailService {
   async create(data: CreateEmailInput) {
-    return emailRepository.create({
+    return emailRepository.createIfNotExists({
       eventId: data.eventId,
       type: data.type,
       to: data.to,

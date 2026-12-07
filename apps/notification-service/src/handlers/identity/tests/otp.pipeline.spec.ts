@@ -16,7 +16,7 @@ const store = vi.hoisted(() => {
       idCounter = 0;
     },
     emailRepository: {
-      create: vi.fn(async (data: Record<string, any>) => {
+      createIfNotExists: vi.fn(async (data: Record<string, any>) => {
         // Round-trip through JSON like the DB's JSON column.
         const row = JSON.parse(
           JSON.stringify({ ...data, id: `email-${++idCounter}` }),

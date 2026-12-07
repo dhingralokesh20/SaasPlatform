@@ -11,7 +11,7 @@ vi.mock("../../../config/env.config", async () => {
 });
 vi.mock("../../repositories/email.repository", () => ({
   emailRepository: {
-    create: vi.fn(async (data: Record<string, unknown>) => ({
+    createIfNotExists: vi.fn(async (data: Record<string, unknown>) => ({
       id: "email-1",
       ...data,
     })),
@@ -41,7 +41,7 @@ describe("EmailService", () => {
         year: "2026",
       });
 
-      expect(emailRepository.create).toHaveBeenCalledWith({
+      expect(emailRepository.createIfNotExists).toHaveBeenCalledWith({
         eventId: "event-1",
         type: EmailType.OTP,
         to: "user@example.com",
@@ -60,7 +60,7 @@ describe("EmailService", () => {
         year: "2026",
       });
 
-      const [persisted] = vi.mocked(emailRepository.create).mock.calls[0];
+      const [persisted] = vi.mocked(emailRepository.createIfNotExists).mock.calls[0];
       expect(persisted.payload).not.toHaveProperty("otp");
       expect(JSON.stringify(persisted)).not.toContain(PLAIN_OTP);
     });
@@ -74,7 +74,7 @@ describe("EmailService", () => {
         resetUrl: "https://app.example.com/reset?token=abc",
       });
 
-      expect(emailRepository.create).toHaveBeenCalledWith({
+      expect(emailRepository.createIfNotExists).toHaveBeenCalledWith({
         eventId: "event-2",
         type: EmailType.PASSWORD_RESET,
         to: "user@example.com",
@@ -93,7 +93,7 @@ describe("EmailService", () => {
         expiresAt: "2026-12-31T00:00:00.000Z",
       });
 
-      expect(emailRepository.create).toHaveBeenCalledWith({
+      expect(emailRepository.createIfNotExists).toHaveBeenCalledWith({
         eventId: "event-3",
         type: EmailType.INVITE,
         to: "user@example.com",
