@@ -6,6 +6,7 @@ declare global {
       requestId: string;
       logger: Logger;
       user?: {
+        [x: string]: string;
         userId: string;
         email: string;
         sessionId: string;

@@ -44,6 +44,10 @@ export class InvitationRepository extends BaseRepository<Invitation> {
       transaction: options?.transaction,
     });
   }
+
+  async findByTokenHash(tokenHash: string, options?: RepositoryOptions) {
+    return this.findOne({ tokenHash }, options);
+  }
 }
 
 export const invitationRepository = new InvitationRepository();

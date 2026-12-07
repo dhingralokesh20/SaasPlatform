@@ -12,6 +12,7 @@ export class MembershipRepository extends BaseRepository<Membership> {
     data: {
       userId: string;
       organizationId: string;
+      email: string;
       status?: "ACTIVE" | "SUSPENDED" | "REMOVED";
     },
     options?: RepositoryOptions,

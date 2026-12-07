@@ -1,17 +1,260 @@
-<section class="auth-page">
-  <div class="auth-card">
-    <header class="auth-header">
-      <h1 class="auth-title">Create account</h1>
-      <p class="auth-subtitle">Registration will be available soon</p>
-    </header>
+<div class="auth-container">
+  <!-- Left Side: Abstract Geometric Background -->
+  <div class="auth-left-pane">
+    <div class="grid-overlay"></div>
+    <div class="glowing-circle circle-1"></div>
+    <div class="glowing-circle circle-2"></div>
 
-    <p class="auth-placeholder">
-      This is a placeholder page. Account creation is not wired up yet.
-    </p>
+    <div class="illustration-content">
+      <div class="floating-cards">
+        <div class="floating-card c1">
+          <div class="card-header">
+            <span class="material-icons-outlined node-icon">hub</span>
+            <span class="card-title">Shared Workspaces</span>
+          </div>
+          <p class="card-desc">Collaborate in real-time with team members across projects.</p>
+        </div>
+        <div class="floating-card c2">
+          <div class="card-header">
+            <span class="material-icons-outlined node-icon">shield</span>
+            <span class="card-title">Enterprise Security</span>
+          </div>
+          <p class="card-desc">Keep your data secure with MFA, Passkeys, and SSO.</p>
+        </div>
+      </div>
 
-    <p class="auth-footer">
-      Already have an account?
-      <a class="auth-link" routerLink="/login">Sign in</a>
-    </p>
+      <div class="intro-text">
+        <h2>Unify your workspace.</h2>
+        <p>
+          WorkSphere connects your tasks, documents, and teams in one beautifully integrated
+          environment.
+        </p>
+      </div>
+    </div>
   </div>
-</section>
+
+  <!-- Right Side: Auth Form -->
+  <div class="auth-right-pane">
+    <div class="auth-card">
+      <header class="auth-header">
+        <div class="brand">
+          <svg
+            class="brand-logo"
+            width="32"
+            height="32"
+            viewBox="0 0 32 32"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <circle cx="16" cy="16" r="14" stroke="url(#logo-grad)" stroke-width="2.5" />
+            <circle cx="16" cy="16" r="7" fill="url(#logo-grad-inner)" />
+            <defs>
+              <linearGradient
+                id="logo-grad"
+                x1="2"
+                y1="2"
+                x2="30"
+                y2="30"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop stop-color="#2f80ed" />
+                <stop offset="1" stop-color="#0052cc" />
+              </linearGradient>
+              <linearGradient
+                id="logo-grad-inner"
+                x1="8"
+                y1="8"
+                x2="24"
+                y2="24"
+                gradientUnits="userSpaceOnUse"
+              >
+                <stop stop-color="#56ccf2" />
+                <stop offset="1" stop-color="#2f80ed" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <span class="brand-name">WorkSphere</span>
+        </div>
+        <h1 class="auth-title">Create your account</h1>
+        <p class="auth-subtitle">Join WorkSphere to start collaborating with your team.</p>
+      </header>
+
+      <!-- Invitation missing/invalid: no email to register with -->
+      <div class="alert alert-error" *ngIf="missingEmail">
+        <span class="material-icons-outlined alert-icon">error_outline</span>
+        <span class="alert-text">
+          Registration requires a valid invitation. Please use the invitation link from your
+          email.
+        </span>
+      </div>
+
+      <form class="auth-form" *ngIf="!missingEmail" [formGroup]="form" (ngSubmit)="onSubmit()">
+        <!-- Invited Email (read-only, carried from the invitation flow) -->
+        <div class="auth-field">
+          <div class="input-wrapper">
+            <input
+              id="email"
+              class="auth-input auth-input--readonly"
+              type="email"
+              [value]="invitedEmail"
+              placeholder=" "
+              readonly
+              tabindex="-1"
+              aria-readonly="true"
+            />
+            <label for="email" class="auth-label">Email address</label>
+          </div>
+        </div>
+
+        <!-- Password Input -->
+        <div
+          class="auth-field"
+          [class.has-error]="form.controls.password.touched && form.controls.password.invalid"
+        >
+          <div class="input-wrapper">
+            <input
+              id="password"
+              class="auth-input"
+              [type]="hidePassword ? 'password' : 'text'"
+              formControlName="password"
+              placeholder=" "
+              required
+              autocomplete="new-password"
+            />
+            <label for="password" class="auth-label">Password</label>
+
+            <button
+              class="pw-toggle-btn"
+              type="button"
+              (click)="togglePasswordVisibility()"
+              [attr.aria-label]="hidePassword ? 'Show password' : 'Hide password'"
+              [attr.aria-pressed]="!hidePassword"
+            >
+              <span class="material-icons-outlined">
+                {{ hidePassword ? 'visibility_off' : 'visibility' }}
+              </span>
+            </button>
+          </div>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.password.touched && form.controls.password.errors?.['required']"
+          >
+            Password is required
+          </span>
+        </div>
+
+        <!-- Username Input (optional) -->
+        <div
+          class="auth-field"
+          [class.has-error]="form.controls.username.touched && form.controls.username.invalid"
+        >
+          <div class="input-wrapper">
+            <input
+              id="username"
+              class="auth-input"
+              type="text"
+              formControlName="username"
+              placeholder=" "
+              autocomplete="username"
+            />
+            <label for="username" class="auth-label">Username (optional)</label>
+          </div>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.username.touched && form.controls.username.errors?.['minlength']"
+          >
+            Username must be at least 3 characters
+          </span>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.username.touched && form.controls.username.errors?.['maxlength']"
+          >
+            Username must be 30 characters or fewer
+          </span>
+        </div>
+
+        <!-- First Name Input (required) -->
+        <div
+          class="auth-field"
+          [class.has-error]="form.controls.firstName.touched && form.controls.firstName.invalid"
+        >
+          <div class="input-wrapper">
+            <input
+              id="firstName"
+              class="auth-input"
+              type="text"
+              formControlName="firstName"
+              placeholder=" "
+              required
+              autocomplete="given-name"
+            />
+            <label for="firstName" class="auth-label">First name</label>
+          </div>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.firstName.touched && form.controls.firstName.errors?.['required']"
+          >
+            First name is required
+          </span>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.firstName.touched && form.controls.firstName.errors?.['maxlength']"
+          >
+            First name must be 50 characters or fewer
+          </span>
+        </div>
+
+        <!-- Last Name Input (required) -->
+        <div
+          class="auth-field"
+          [class.has-error]="form.controls.lastName.touched && form.controls.lastName.invalid"
+        >
+          <div class="input-wrapper">
+            <input
+              id="lastName"
+              class="auth-input"
+              type="text"
+              formControlName="lastName"
+              placeholder=" "
+              required
+              autocomplete="family-name"
+            />
+            <label for="lastName" class="auth-label">Last name</label>
+          </div>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.lastName.touched && form.controls.lastName.errors?.['required']"
+          >
+            Last name is required
+          </span>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.lastName.touched && form.controls.lastName.errors?.['maxlength']"
+          >
+            Last name must be 50 characters or fewer
+          </span>
+        </div>
+
+        <!-- Error Alert -->
+        <div class="alert alert-error" *ngIf="errorMessage">
+          <span class="material-icons-outlined alert-icon">error_outline</span>
+          <span class="alert-text">{{ errorMessage }}</span>
+        </div>
+
+        <!-- Primary CTA Button -->
+        <button class="auth-button" type="submit" [disabled]="form.invalid || loading">
+          <span class="btn-text" *ngIf="!loading">Create account</span>
+          <span class="btn-loading" *ngIf="loading">
+            <mat-spinner diameter="18" color="accent"></mat-spinner>
+            <span>Please wait...</span>
+          </span>
+        </button>
+      </form>
+
+      <p class="auth-footer">
+        Already have an account?
+        <a class="auth-link" routerLink="/login" queryParamsHandling="preserve">Sign in</a>
+      </p>
+    </div>
+  </div>
+</div>

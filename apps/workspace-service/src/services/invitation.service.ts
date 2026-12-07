@@ -1,9 +1,16 @@
 import { z } from "zod";
 
 import { AppError } from "../errors/AppError";
-import { InvitationValidationFailedError } from "../errors/ErrorConfig";
+import {
+  AlreadyMemberError,
+  InvitationEmailMismatchError,
+  InvitationExpiredError,
+  InvitationNotFoundError,
+  InvitationValidationFailedError,
+} from "../errors/ErrorConfig";
 import { invitationRepository } from "../repositories/invitation.repository";
 import { membershipRepository } from "../repositories/membership.repository";
+import { OrganizationRepository } from "../repositories/organization.repository";
 import { generateInvitationToken, hashInvitationToken } from "../utils/crypto";
 import { sequelize } from "../db/sequelize";
 import { AggregateTypes, EventTypes } from "@worksphere/shared-contracts/dist";
@@ -25,6 +32,12 @@ type InvitationValidationError = {
 };
 
 export class InvitationService {
+  private organizationRepository: OrganizationRepository;
+
+  constructor() {
+    this.organizationRepository = new OrganizationRepository();
+  }
+
   async createInvitations(data: {
     organizationId: string;
     emails: string[];
@@ -167,6 +180,115 @@ export class InvitationService {
         invitationId: invitation.id,
       })),
     };
+  }
+
+  /**
+   * Resolves the read-only context needed to render the invitation
+   * acceptance page. Does not mutate the invitation or create any
+   * membership - the final acceptance is a separate step.
+   */
+  async getInvitationContext(data: {
+    token: string;
+    user?: { email: string };
+  }) {
+    const tokenHash = hashInvitationToken(data.token);
+
+    const invitation = await invitationRepository.findByTokenHash(tokenHash);
+
+    if (!invitation || invitation.status !== "PENDING") {
+      throw new AppError(InvitationNotFoundError);
+    }
+
+    if (invitation.expiresAt.getTime() <= Date.now()) {
+      throw new AppError(InvitationExpiredError);
+    }
+
+    const organization = await this.organizationRepository.findById(
+      invitation.organizationId,
+    );
+
+    if (!organization) {
+      throw new AppError(InvitationNotFoundError);
+    }
+
+    const authenticated = !!data.user;
+    const emailMatches = authenticated
+      ? data.user!.email.trim().toLowerCase() ===
+        invitation.email.trim().toLowerCase()
+      : false;
+
+    return {
+      email: invitation.email,
+      organization: {
+        id: organization.id,
+        name: organization.name,
+      },
+      expiresAt: invitation.expiresAt,
+      authenticated,
+      emailMatches,
+      // ...(authenticated && { currentUserEmail: data.user!.email }),
+    };
+  }
+
+  async acceptInvitation(data: {
+    token: string;
+    userId: string;
+    userEmail: string;
+  }) {
+    const tokenHash = hashInvitationToken(data.token);
+
+    return sequelize.transaction(async (transaction) => {
+      const invitation = await invitationRepository.findByTokenHash(tokenHash, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (!invitation || invitation.status !== "PENDING") {
+        throw new AppError(InvitationNotFoundError);
+      }
+
+      if (invitation.expiresAt.getTime() <= Date.now()) {
+        throw new AppError(InvitationExpiredError);
+      }
+
+      if (
+        invitation.email.trim().toLowerCase() !==
+        data.userEmail.trim().toLowerCase()
+      ) {
+        throw new AppError(InvitationEmailMismatchError);
+      }
+
+      const existingMembership =
+        await membershipRepository.findMembershipByEmailAndOrganization(
+          data.userEmail.trim().toLowerCase(),
+          invitation.organizationId,
+          { transaction },
+        );
+
+      if (existingMembership) {
+        throw new AppError(AlreadyMemberError);
+      }
+
+      const membership = await membershipRepository.createMembership(
+        {
+          userId: data.userId,
+          organizationId: invitation.organizationId,
+          email: data.userEmail.trim().toLowerCase(),
+          status: "ACTIVE",
+        },
+        { transaction },
+      );
+
+      invitation.status = "ACCEPTED";
+      invitation.acceptedAt = new Date();
+
+      await invitation.save({ transaction });
+
+      return {
+        membershipId: membership.id,
+        organizationId: membership.organizationId,
+      };
+    });
   }
 }
 

@@ -21,6 +21,7 @@ export class BaseRepository<T extends Model> {
     return this.model.findOne({
       where: whereClause,
       transaction: options?.transaction as Transaction,
+      lock: options?.lock,
     });
   }
 

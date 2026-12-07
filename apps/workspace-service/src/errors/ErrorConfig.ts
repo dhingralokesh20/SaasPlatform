@@ -24,6 +24,11 @@ export const ErrorMessage = {
   ORGANIZATION_MEMBERSHIP_NOT_FOUND:
     "You are not a member of this organization.",
   INVITATION_VALIDATION_FAILED: "One or more invitations could not be created.",
+  INVITATION_NOT_FOUND: "This invitation is invalid or has expired.",
+  INVITATION_EXPIRED: "This invitation has expired.",
+  INVITATION_EMAIL_MISMATCH:
+    "This invitation was sent to a different email address.",
+  ALREADY_MEMBER: "You are already a member of this organization.",
 };
 
 export const ErrorCode = {
@@ -37,6 +42,10 @@ export const ErrorCode = {
   IDEMPOTENCY_REQUEST_IN_PROGRESS: "IDEMPOTENCY_REQUEST_IN_PROGRESS",
   ORGANIZATION_MEMBERSHIP_NOT_FOUND: "ORGANIZATION_MEMBERSHIP_NOT_FOUND",
   INVITATION_VALIDATION_FAILED: "INVITATION_VALIDATION_FAILED",
+  INVITATION_NOT_FOUND: "INVITATION_NOT_FOUND",
+  INVITATION_EXPIRED: "INVITATION_EXPIRED",
+  INVITATION_EMAIL_MISMATCH: "INVITATION_EMAIL_MISMATCH",
+  ALREADY_MEMBER: "ALREADY_MEMBER",
 };
 
 export const UnauthorizedError = {
@@ -91,4 +100,28 @@ export const InvitationValidationFailedError = {
   message: ErrorMessage.INVITATION_VALIDATION_FAILED,
   statusCode: HttpErrorStatusCode.BAD_REQUEST,
   code: ErrorCode.INVITATION_VALIDATION_FAILED,
+};
+
+export const InvitationNotFoundError = {
+  message: ErrorMessage.INVITATION_NOT_FOUND,
+  statusCode: HttpErrorStatusCode.NOT_FOUND,
+  code: ErrorCode.INVITATION_NOT_FOUND,
+};
+
+export const InvitationExpiredError = {
+  message: ErrorMessage.INVITATION_EXPIRED,
+  statusCode: HttpErrorStatusCode.GONE,
+  code: ErrorCode.INVITATION_EXPIRED,
+};
+
+export const InvitationEmailMismatchError = {
+  message: ErrorMessage.INVITATION_EMAIL_MISMATCH,
+  statusCode: HttpErrorStatusCode.FORBIDDEN,
+  code: ErrorCode.INVITATION_EMAIL_MISMATCH,
+};
+
+export const AlreadyMemberError = {
+  message: ErrorMessage.ALREADY_MEMBER,
+  statusCode: HttpErrorStatusCode.CONFLICT,
+  code: ErrorCode.ALREADY_MEMBER,
 };

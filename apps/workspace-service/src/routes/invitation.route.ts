@@ -1,7 +1,14 @@
-import { AuthMiddleware } from "../middleware/auth.middleware";
+import {
+  AuthMiddleware,
+  OptionalAuthMiddleware,
+} from "../middleware/auth.middleware";
 import { ValidatePlatformUserMiddleware } from "../middleware/validatePlatformUser";
 import { validate } from "../middleware/validate.middleware";
-import { createInvitationSchema } from "../validations/invitation.validation";
+import {
+  acceptInvitationSchema,
+  createInvitationSchema,
+  getInvitationContextSchema,
+} from "../validations/invitation.validation";
 import { OrganizationMemberMiddleware } from "../middleware/organizationMember.middleware";
 
 const InvitationRoutes = {
@@ -19,6 +26,19 @@ const InvitationRoutes = {
           validate(createInvitationSchema),
         ],
       },
+    },
+    "accept-context": {
+      method: "get",
+      handler: "getInvitationContext",
+      middleware: [
+        OptionalAuthMiddleware,
+        validate(getInvitationContextSchema, "query"),
+      ],
+    },
+    accept: {
+      method: "post",
+      handler: "acceptInvitation",
+      middleware: [AuthMiddleware, validate(acceptInvitationSchema)],
     },
   },
 };
