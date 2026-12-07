@@ -2,9 +2,39 @@ import { emailRepository } from "../repositories/email.repository";
 import { logger } from "../../logger";
 import { templateService } from "../templates/template.service";
 import { emailProvider } from "../providers/email.provider.factory";
+import type { Email } from "../../db/models/email.model";
+import { EmailType } from "../../constants/emailConstants";
+import {
+  decryptOtp,
+  OtpEncryptionError,
+} from "../../utils/otp-encryption.util";
 
 const BATCH_SIZE = 10;
 const POLL_INTERVAL = 5000;
+
+/**
+ * OTP emails are queued with only the encrypted envelope. The OTP is
+ * decrypted here, in memory, for rendering only: it is never written back to
+ * the email record or logged. Anything that is not a valid envelope (including
+ * legacy plaintext `payload.otp` rows) throws, so the email fails closed.
+ */
+function getTemplateVariables(email: Email): Record<string, any> {
+  const payload = email.payload as Record<string, any>;
+
+  if (email.type !== EmailType.OTP) {
+    return payload;
+  }
+
+  const otp = decryptOtp(payload.encryptedOtp);
+
+  if (!/^\d+$/.test(otp)) {
+    throw new OtpEncryptionError("Decrypted OTP is invalid");
+  }
+
+  const { encryptedOtp, ...variables } = payload;
+
+  return { ...variables, otp };
+}
 
 export async function processPendingEmails() {
   const emails = await emailRepository.findPendingEmails(BATCH_SIZE);
@@ -22,7 +52,7 @@ export async function processPendingEmails() {
 
       const renderedEmail = await templateService.render(
         email.template,
-        email.payload,
+        getTemplateVariables(email),
       );
 
       const response = await emailProvider.send({

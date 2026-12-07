@@ -5,6 +5,7 @@
   "main": "dist/server.js",
   "type": "commonjs",
   "scripts": {
+    "test": "vitest",
     "dev": "nodemon -L --watch src --exec ts-node src/server.ts",
     "dev:debug": "nodemon -L --watch src --exec \"node --inspect=0.0.0.0:9229 -r ts-node/register src/server.ts\"",
     "build": "tsc",
@@ -19,7 +20,8 @@
     "@types/node": "^25.9.3",
     "@types/nodemailer": "^8.0.1",
     "nodemon": "^3.1.14",
-    "ts-node": "^10.9.2"
+    "ts-node": "^10.9.2",
+    "vitest": "^4.1.10"
   },
   "dependencies": {
     "nodemailer": "^9.0.5",

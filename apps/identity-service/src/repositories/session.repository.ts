@@ -1,4 +1,4 @@
-import { Op } from "sequelize";
+import { Op, Transaction } from "sequelize";
 
 import { Session } from "../db/models/session.model";
 import { BaseRepository } from "./base.repository";
@@ -20,6 +20,25 @@ export class SessionRepository extends BaseRepository<Session> {
       },
       options,
     );
+  }
+
+  // SELECT ... FOR UPDATE: the row stays locked until `transaction` ends, so
+  // concurrent refreshes of the same session are serialised.
+  async findActiveSessionForUpdate(
+    sessionId: string,
+    transaction: Transaction,
+  ) {
+    return this.model.findOne({
+      where: {
+        id: sessionId,
+        isRevoked: false,
+        expiresAt: {
+          [Op.gt]: new Date(),
+        },
+      },
+      lock: true,
+      transaction,
+    });
   }
 
   async revokeSession(sessionId: string, options?: RepositoryOptions) {

@@ -16,6 +16,7 @@ const envSchema = z.object({
   SMTP_USER: z.string(),
   SMTP_PASSWORD: z.string(),
   SMTP_FROM: z.string(),
+  OTP_DELIVERY_ENCRYPTION_KEY: z.string().min(1),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

@@ -1,6 +1,7 @@
 import { EmailStatus, EmailType } from "../../constants/emailConstants";
 import { CreateEmailInput } from "../../types/email.types";
 import { emailRepository } from "../repositories/email.repository";
+import type { EncryptedOtpEnvelope } from "../../utils/otp-encryption.util";
 
 class EmailService {
   async create(data: CreateEmailInput) {
@@ -34,14 +35,21 @@ class EmailService {
     });
   }
 
-  async sendOtpEmail(data: { eventId: string; email: string; otp: string }) {
+  // Persists only the encrypted envelope; the email worker decrypts it at render time.
+  async sendOtpEmail(data: {
+    eventId: string;
+    email: string;
+    encryptedOtp: EncryptedOtpEnvelope;
+    year: string;
+  }) {
     return this.create({
       eventId: data.eventId,
       type: EmailType.OTP,
       to: data.email,
       template: "otp",
       payload: {
-        otp: data.otp,
+        encryptedOtp: data.encryptedOtp,
+        year: data.year,
       },
       metadata: {
         source: "identity-service",

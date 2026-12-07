@@ -344,14 +344,19 @@ export class AuthService {
     }
 
     const transaction = await sequelize.transaction();
+    // Set before each commit attempt: a failed commit still finishes the
+    // transaction, and rolling it back afterwards would throw and mask the error.
+    let isCommitAttempted = false;
 
     try {
-      const session = await sessionRepository.findActiveSession(
+      // Row lock held until commit/rollback, so a concurrent refresh of the
+      // same session waits and then sees the rotated hash.
+      const session = await sessionRepository.findActiveSessionForUpdate(
         decodedToken.sessionId,
-        { transaction },
+        transaction,
       );
 
-      if (!session) {
+      if (!session || session.userId !== decodedToken.userId) {
         throw new AppError(UnauthorizedError);
       }
 
@@ -361,12 +366,16 @@ export class AuthService {
       );
 
       if (!isValidRefreshToken) {
+        // Reuse of a rotated token: commit the revocation before rejecting.
         await sessionRepository.revokeSession(session.id, { transaction });
+
+        isCommitAttempted = true;
+        await transaction.commit();
 
         throw new AppError(UnauthorizedError);
       }
 
-      const user = await userRepository.findById(decodedToken.userId, {
+      const user = await userRepository.findById(session.userId, {
         transaction,
       });
 
@@ -382,6 +391,7 @@ export class AuthService {
           transaction,
         );
 
+      isCommitAttempted = true;
       await transaction.commit();
 
       return {
@@ -389,7 +399,9 @@ export class AuthService {
         refreshToken: newRefreshToken,
       };
     } catch (error) {
-      await transaction.rollback();
+      if (!isCommitAttempted) {
+        await transaction.rollback();
+      }
 
       if (error instanceof AppError) {
         throw error;
