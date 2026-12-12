@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "type": "commonjs",
   "scripts": {
-    "test": "vitest",
+    "test": "vitest --dir src",
     "dev": "nodemon -L --watch src --exec ts-node src/server.ts",
     "dev:debug": "nodemon -L --watch src --exec \"node --inspect=0.0.0.0:9229 -r ts-node/register src/server.ts\"",
     "build": "tsc",
@@ -24,12 +24,13 @@
     "vitest": "^4.1.10"
   },
   "dependencies": {
-    "nodemailer": "^9.0.5",
+    "@worksphere/shared-contracts": "^1.0.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "kafkajs": "^2.2.4",
+    "nodemailer": "^9.0.5",
     "pg": "^8.21.0",
     "pg-hstore": "^2.3.4",
     "sequelize": "^6.37.8",

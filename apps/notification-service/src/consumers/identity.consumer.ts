@@ -1,3 +1,4 @@
+import { eventMessageHandler } from "./eventMessage";
 import {
   createConsumer,
   connectConsumer,
@@ -27,20 +28,7 @@ export async function startIdentityConsumer() {
       logger.info("Subscribed to identity.events");
 
       await consumer.run({
-        eachMessage: async ({ message }) => {
-          if (!message.value) {
-            return;
-          }
-
-          const event = JSON.parse(message.value.toString());
-
-          logger.info("Identity event received", {
-            eventType: event.eventType,
-            eventId: event.eventId,
-          });
-
-          await handleIdentityEvent(event);
-        },
+        eachMessage: eventMessageHandler(handleIdentityEvent),
       });
 
       return;

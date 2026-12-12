@@ -1,3 +1,4 @@
+import { eventMessageHandler } from "./eventMessage";
 import {
   createConsumer,
   connectConsumer,
@@ -27,20 +28,7 @@ export async function startworkspaceConsumer() {
       logger.info("Subscribed to workspace.events");
 
       await consumer.run({
-        eachMessage: async ({ message }) => {
-          if (!message.value) {
-            return;
-          }
-
-          const event = JSON.parse(message.value.toString());
-
-          logger.info("workspace event received", {
-            eventType: event.eventType,
-            eventId: event.eventId,
-          });
-
-          await handleWorkspaceEvent(event);
-        },
+        eachMessage: eventMessageHandler(handleWorkspaceEvent),
       });
 
       return;

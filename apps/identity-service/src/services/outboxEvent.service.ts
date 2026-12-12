@@ -164,7 +164,7 @@ class OutboxEventService {
 
         aggregateId: event.aggregateId,
 
-        version: 1,
+        schemaVersion: 1,
 
         source: "identity-service",
 

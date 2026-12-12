@@ -160,7 +160,7 @@ class OutboxEventService {
         eventType: event.eventType,
         aggregateType: event.aggregateType,
         aggregateId: event.aggregateId,
-        version: event.version,
+        schemaVersion: event.version,
         source: "workspace-service",
         publishedAt: event.createdAt.toISOString(),
         payload: event.payload,
