@@ -1,5 +1,8 @@
 require("dotenv").config({
-  path: ".env.migration",
+  path: process.env.NODE_ENV === "test"
+    ? ".env.integration"
+    : ".env.migration",
+  override: true,
 });
 
 module.exports = {

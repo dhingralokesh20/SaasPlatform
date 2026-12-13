@@ -14,7 +14,8 @@
     "migration:create": "sequelize-cli migration:generate --name",
     "migration:up": "sequelize-cli db:migrate",
     "migration:down": "sequelize-cli db:migrate:undo",
-    "migration:status": "sequelize-cli db:migrate:status"
+    "migration:status": "sequelize-cli db:migrate:status",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
