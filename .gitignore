@@ -24,4 +24,6 @@ postgres_data
 
 *.tsbuildinfo
 
-scripts
+# Database dumps
+*backup*.sql
+*.dump

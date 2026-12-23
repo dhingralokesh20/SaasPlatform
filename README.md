@@ -1,510 +1,108 @@
-# Worksphere
+# WorkSphere
 
-Worksphere is a multi-tenant SaaS platform designed to help organizations manage their workspaces, teams, users, permissions, and business workflows through a centralized platform.
+A multi-tenant SaaS platform where one user can belong to many organizations.
 
-The goal of Worksphere is to provide organizations with a scalable digital workspace where they can structure their operations, manage resources, and build efficient workflows.
+I'm building it to work through backend problems that go beyond CRUD: getting events out reliably, handling duplicates, managing sessions, and keeping clear boundaries between services. It's a personal project in active development and isn't deployed to production.
 
----
+## Architecture
 
-# What is Worksphere?
+```mermaid
+flowchart LR
+    UI[Angular UI] --> Identity[Identity service]
+    UI --> Workspace[Workspace service]
 
-Worksphere provides organizations with a structured environment to manage:
+    Identity --> IDB[(Identity DB<br/>+ outbox)]
+    Workspace --> WDB[(Workspace DB<br/>+ outbox)]
+    Identity --> Redis[(Redis)]
+    Workspace --> Redis
 
-- Organizations
-- Workspaces
-- Teams
-- Users
-- Roles and permissions
-- Business workflows
-- Resources
-- Operational data
-
-The platform is designed to support organizations as they grow while maintaining security, scalability, and clear separation between different business domains.
-
----
-
-# Core Capabilities
-
-## Workspace Management
-
-Worksphere allows organizations to create and manage isolated workspaces.
-
-Capabilities:
-
-- Workspace creation
-- Workspace configuration
-- Workspace member management
-- Workspace-level settings
-- Workspace isolation
-
-Each workspace acts as an independent environment where organizations can manage their users and operations.
-
----
-
-# Identity and Access Management
-
-Worksphere provides secure identity management.
-
-Capabilities:
-
-- User registration
-- Authentication
-- Session management
-- Multi-factor authentication
-- Password recovery
-- Role-based access control
-
-The identity system ensures secure access to platform resources.
-
----
-
-# Team Management
-
-Organizations can organize users into teams.
-
-Capabilities:
-
-- Team creation
-- Team membership
-- User assignment
-- Team-level permissions
-- Organizational structure management
-
----
-
-# Roles and Permissions
-
-Worksphere provides flexible authorization.
-
-Capabilities:
-
-- Role management
-- Permission management
-- Resource access control
-- Organization-specific policies
-
-This allows organizations to define exactly what actions users can perform.
-
----
-
-# Business Workflow Management
-
-Worksphere supports structured business operations.
-
-Capabilities:
-
-- Workflow creation
-- Workflow state management
-- Process tracking
-- Operational automation
-- Workflow history
-
-The platform is designed to support different business processes without being tied to a single use case.
-
----
-
-# Multi-Tenant Architecture
-
-Worksphere follows a multi-tenant architecture.
-
-Multiple organizations can use the same platform while maintaining:
-
-- Data isolation
-- Independent configurations
-- Secure access boundaries
-- Organization-specific workflows
-
----
-
-# Infrastructure Architecture
-
-Worksphere is designed using a scalable service-oriented architecture.
-
-The infrastructure focuses on:
-
-- Reliability
-- Scalability
-- Security
-- Independent service deployment
-- Clear separation of responsibilities
-
----
-
-# High Level Infrastructure
-
-```text
-                         Users
-
-                           |
-                           v
-
-                    Load Balancer
-
-                           |
-                           v
-
-                    Nginx Gateway
-
-                           |
-        +------------------+------------------+
-        |                  |                  |
-        v                  v                  v
-
- Identity Service   Workspace Service   Other Services
-
-
-        |
-        |
-        +------------------+
-                           |
-                           v
-
-                    Kafka Event Bus
-
-
-                           |
-        +------------------+------------------+
-
-        v                  v                  v
-
- Notification        Audit Service       Workers
-
-
-                           |
-                           v
-
-             PostgreSQL + Redis + Object Storage
+    IDB -->|outbox worker| Kafka{{Kafka}}
+    WDB -->|outbox worker| Kafka
+    Kafka --> Notification[Notification service]
+    Notification --> NDB[(Email queue)]
+    NDB -->|email worker| Email[SMTP]
 ```
 
----
+Each service owns its own PostgreSQL database. Services talk to each other through Kafka events defined in a shared contracts package.
 
-# Infrastructure Components
+## What works today
 
-## 1. Application Servers
+| Area | Status |
+|---|---|
+| Registration, login, email MFA, password recovery | ✅ Working |
+| Sessions: refresh-token rotation, logout from one or all devices | ✅ Working, with [known gaps](#known-gaps) |
+| Event publishing: transactional outbox, retries, crash recovery | ✅ Working |
+| Email notifications for OTP and password reset | ✅ Working |
+| Organizations and memberships | 🚧 In progress |
+| Invitations | 🚧 Creation only, no acceptance yet |
+| Consumer retries and dead-letter queue | 🚧 Components built, not connected yet |
+| Roles and permissions | 📋 Planned |
 
-Application servers run the backend services responsible for business logic.
+## Engineering decisions worth reading
 
-Examples:
+- **[Transactional outbox](docs/adrs/ADR-009-transactional-outbox-pattern.md):** state changes and their events commit together, so an event isn't lost when Kafka is down. Covers retries, stale-claim recovery and claim fencing.
+- **[Service boundaries](docs/adrs/ADR-003-service-boundaries.md):** what each service owns, and what it must not touch.
+- **[Local user projections](docs/adrs/ADR-014-user-projection.md):** why the workspace service keeps its own copy of user data, and what that costs.
+- **[Monorepo](docs/adrs/ADR-001-monorepo.md):** npm workspaces and Turborepo, and the alternatives I considered.
 
-- Identity Service
-- Workspace Service
-- Other domain services
+All decisions are in [docs/adrs](docs/adrs/), and the [documentation index](docs/README.md) covers how each part works.
 
-Responsibilities:
+## Known gaps
 
-- Handle API requests
-- Execute business rules
-- Communicate with databases
-- Publish events
-- Consume events
+These are the main ones. The ADRs describe the trade-offs in more detail.
 
-Why separate application services?
+- Creating an organization currently fails because of a missing membership field.
+- Organization events are published, but the notification service doesn't support them yet.
+- Refresh-token reuse detection is being reworked.
+- User data is copied to the workspace service by a script, not by events.
+- There is no CI pipeline yet.
 
-Each domain can evolve and scale independently.
+## Tech stack
 
-For example:
+| | |
+|---|---|
+| **Backend** | Node.js, TypeScript, Express, Sequelize, Zod |
+| **Data** | PostgreSQL, Redis |
+| **Messaging and jobs** | Kafka, BullMQ |
+| **Frontend** | Angular, Angular Material, Tailwind CSS |
+| **Tooling** | npm workspaces, Turborepo, Docker Compose, Nginx, Vitest |
 
-Authentication traffic should not impact workspace operations.
+## Getting started
 
----
+You need Node.js 22, Docker and Docker Compose.
 
-# 2. Database Server
-
-## PostgreSQL
-
-PostgreSQL stores permanent application data.
-
-Stores:
-
-- Users
-- Organizations
-- Workspaces
-- Teams
-- Roles
-- Permissions
-- Business data
-- Audit records
-
-Requirements:
-
-- High availability
-- Automated backups
-- Data security
-- Controlled access
-
-Why separate database infrastructure?
-
-A dedicated database provides:
-
-- Better performance
-- Data consistency
-- Easier scaling
-- Better security
-
----
-
-# 3. Cache Server
-
-## Redis
-
-Redis handles temporary and high-speed data.
-
-Used for:
-
-- Sessions
-- OTP storage
-- Rate limiting
-- Temporary authentication state
-- Frequently accessed data
-
-Why Redis?
-
-Some data has a short lifecycle and does not require permanent storage.
-
-Examples:
-
-- OTP expires after a few minutes
-- Rate limit counters expire automatically
-- Temporary login challenges
-
----
-
-# 4. Message Broker
-
-## Kafka
-
-Kafka provides event-driven communication between services.
-
-Used for:
-
-- Asynchronous processing
-- Service communication
-- Event streaming
-- Background workflows
-
-
-Example:
-
-```text
-User Registered
-
-       |
-       v
-
-Identity Service
-
-       |
-       v
-
-Kafka Event
-
-       |
-       +-------------> Email Service
-
-       |
-       +-------------> Audit Service
+```bash
+git clone https://github.com/dhingralokesh20/SaasPlatform.git
+cd SaasPlatform
+npm install
+npm run build -w @worksphere/shared-contracts
 ```
 
-Why Kafka?
+The services also need environment files and database migrations before they start. Follow the [development setup guide](docs/architecture/development-setup.md) for both.
 
-Without Kafka:
+Run the tests:
 
-```text
-Service A
-    |
-    v
-Service B
+```bash
+npm test -w @apps/identity-service -- --run
+npm test -w @apps/workspace-service -- --run
+npm test -w @apps/notification-service -- --run
+npm test -w @worksphere/shared-contracts
 ```
 
-Services become tightly coupled.
-
-With Kafka:
+## Repository layout
 
 ```text
-Service A
-
-    |
-    v
-
- Kafka
-
-    |
-    +--------> Service B
-    |
-    +--------> Service C
+apps/
+  identity-service/       Users, authentication, sessions, MFA
+  workspace-service/      Organizations, memberships, invitations
+  notification-service/   Kafka consumers and email delivery
+  ui/                     Angular frontend
+packages/
+  shared-contracts/       Event types and validation schemas
+docs/                     Architecture docs and decision records
+infra/                    Nginx and database setup
 ```
 
-Benefits:
+## Author
 
-- Loose coupling
-- Better scalability
-- Reliable event processing
-- Independent service development
-
----
-
-# 5. Worker Servers
-
-Workers handle background processing.
-
-Examples:
-
-- Sending emails
-- Processing files
-- Generating reports
-- Scheduled jobs
-- Data synchronization
-
-
-Why workers?
-
-Long-running tasks should not block API requests.
-
-Without workers:
-
-```text
-API Request
-
-     |
-     v
-
-Heavy Processing
-
-     |
-     v
-
-Delayed Response
-```
-
-With workers:
-
-```text
-API Request
-
-     |
-     v
-
-Create Background Job
-
-     |
-     v
-
-Worker Processes Task
-```
-
-Benefits:
-
-- Faster APIs
-- Better reliability
-- Independent scaling
-
----
-
-# 6. Object Storage
-
-## S3 Compatible Storage
-
-Object storage is used for storing files and large assets.
-
-Used for:
-
-- Images
-- Documents
-- Attachments
-- Export files
-
-
-Why object storage?
-
-Application servers should not store user files directly.
-
-Benefits:
-
-- High durability
-- Unlimited scalability
-- Cost efficiency
-- CDN integration
-
----
-
-# 7. Gateway / Reverse Proxy
-
-## Nginx
-
-Nginx acts as the entry point for client requests.
-
-Responsibilities:
-
-- Request routing
-- SSL termination
-- Load balancing
-- Security headers
-- Traffic management
-
-
-Flow:
-
-```text
-Client
-
-  |
-  v
-
-Nginx
-
-  |
-  +------------> Identity Service
-
-  |
-  +------------> Workspace Service
-```
-
----
-
-# Deployment Principles
-
-## Independent Scaling
-
-Each component can scale based on demand.
-
-Example:
-
-- Authentication services can scale separately
-- Background workers can scale separately
-
----
-
-## Fault Isolation
-
-Failure in one service should not affect the entire platform.
-
----
-
-## Asynchronous Processing
-
-Long-running tasks should run in background workers.
-
----
-
-## Event Driven Architecture
-
-Services communicate through events where required.
-
----
-
-# Infrastructure Goals
-
-Worksphere infrastructure is designed to support:
-
-- Growing organizations
-- Increasing users
-- Large datasets
-- Multiple services
-- Reliable background processing
-- Future integrations
-
----
-
-# Vision
-
-Worksphere aims to provide a scalable workspace platform where organizations can manage people, processes, and resources while the underlying infrastructure remains secure, reliable, and extensible.
+Built by [Lokesh Dhingra](https://www.linkedin.com/in/lokesh-dhingra/).
