@@ -461,7 +461,7 @@ describe("OutboxEventService.processPendingEvents", () => {
         eventType: "OTP_REQUESTED",
         aggregateType: "USER",
         aggregateId: "agg-1",
-        version: 1,
+        schemaVersion: 1,
         source: "identity-service",
         publishedAt: "2025-12-31T00:00:00.000Z",
         payload: { n: "1" },

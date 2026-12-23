@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "type": "commonjs",
   "scripts": {
-    "test": "vitest --dir src",
+    "test": "vitest",
     "dev": "nodemon -L --watch src --exec ts-node src/server.ts",
     "dev:debug": "nodemon -L --watch src --exec \"node --inspect=0.0.0.0:9229 -r ts-node/register src/server.ts\"",
     "build": "tsc",
