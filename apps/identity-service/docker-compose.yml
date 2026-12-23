@@ -2,13 +2,15 @@ version: "3.9"
 
 services:
   identity:
-    build: .
+    build:
+      context: ../..
+      dockerfile: apps/identity-service/dockerfile
     container_name: worksphere-identity
     ports:
       - "3001:3001"
     volumes:
-      - .:/app
-      - /app/node_modules
+      - .:/app/apps/identity-service
+      - /app/apps/identity-service/node_modules
     environment:
       DB_HOST: worksphere-postgres
       DB_PORT: 5433

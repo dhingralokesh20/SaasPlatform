@@ -2,13 +2,15 @@ version: "3.9"
 
 services:
   frontend:
-    build: .
+    build:
+      context: ../..
+      dockerfile: apps/ui/dockerfile
     container_name: worksphere-frontend
     ports:
       - "4200:4200"
     volumes:
-      - .:/app
-      - /app/node_modules
+      - .:/app/apps/ui
+      - /app/apps/ui/node_modules
     command: npm run dev
     networks:
       - worksphere-net

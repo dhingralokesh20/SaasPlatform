@@ -11,8 +11,8 @@ COPY packages ./packages
 
 RUN npm install
 
-WORKDIR /app/apps/identity-service
+WORKDIR /app/apps/workspace-service
 
-EXPOSE 3001
+EXPOSE 3002
 
 CMD ["npm", "run", "dev"]

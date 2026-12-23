@@ -2,13 +2,15 @@ version: "3.9"
 
 services:
   workspace:
-    build: .
+    build:
+      context: ../..
+      dockerfile: apps/workspace-service/dockerfile
     container_name: worksphere-workspace
     ports:
       - "3002:3002"
     volumes:
-      - .:/app
-      - /app/node_modules
+      - .:/app/apps/workspace-service
+      - /app/apps/workspace-service/node_modules
 
     environment:
       DB_HOST: worksphere-postgres
