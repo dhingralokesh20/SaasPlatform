@@ -1,79 +1,67 @@
-# Worksphere
+# WorkSphere Documentation
 
-Worksphere is a multi-tenant SaaS platform being built to explore modern software architecture, distributed systems, authentication, and scalable application design.
+This directory contains architectural decisions, implementation details, development instructions and engineering notes for WorkSphere.
 
-The project serves two goals:
+For the project introduction, feature status and technology stack, see the [project README](../README.md).
 
-1. Build a production-grade SaaS platform.
-2. Document the engineering decisions, trade-offs, and lessons learned throughout the journey.
+## Getting Started
 
-## Vision
+- [Development Setup](architecture/development-setup.md)
+- [Development Commands](commands.md)
+- [Debugging Services](architecture/debugging.md)
 
-Worksphere aims to provide a workspace where organizations can collaborate and manage their operations through a modular set of services.
+## System Architecture
 
-The platform is being designed with scalability, maintainability, and extensibility in mind.
+- [System Overview](architecture/system-overview.md)
+- [Architecture Overview](architecture/architecture-overview.md)
+- [Backend Architecture](architecture/backend-architecture.md)
+- [Frontend Architecture](architecture/frontend-arhcitecture.md)
+- [Monorepo Structure](architecture/monorepo-structure.md)
 
-## Current Technology Stack
+## Distributed Systems and Messaging
 
-### Frontend
+- [Event-Driven Architecture](architecture/event-driven-architecture.md)
+- [Transactional Outbox](architecture/outbox-pattern.md)
+- [Shared Contracts](architecture/shared-contracts.md)
 
-* Angular 21
-* TypeScript
-* Tailwind CSS
+## Identity Service
 
-### Backend
+- [Authentication Architecture](architecture/identity-service/authentication.md)
+- [Session Management](architecture/identity-service/session-management.md)
+- [Refresh Token Rotation](architecture/identity-service/refresh-token-rotation.md)
+- [OTP Architecture](architecture/identity-service/otp-architecture.md)
+- [Authentication State Machines](architecture/identity-service/state-machines.md)
+- [Request Sanitization](architecture/identity-service/request-sanitization.md)
+- [Rate Limiting](architecture/rate-limiting.md)
 
-* Node.js
-* TypeScript
+## Notification Service
 
-### Infrastructure
+- [Service Overview](architecture/notification-service.md)
+- [Technical Flow](architecture/notification-service-technical-flow.md)
 
-* Docker
-* Redis
-* PostgreSQL
-* Kafka (planned)
+## API Standards
 
-### Architecture
+- [API Conventions](architecture/api-convention.md)
+- [Error Handling](architecture/error-handling.md)
 
-* Monorepo using Turbo
-* Service-oriented architecture
-* Event-driven communication (planned)
+## Architecture Decision Records
 
-## Current Services
+The [ADR directory](adrs/) documents significant engineering decisions, alternatives, trade-offs and known implementation limitations.
 
-### Identity Service
+ADRs explain why a particular architectural approach was selected.
 
-Responsible for:
+Architecture documents describe how the system currently works.
 
-* Authentication
-* Authorization
-* User management
-* Session management
+## Engineering Investigations
 
-### Workspace Service
+The [debug-logs directory](debug-logs/) contains development investigations and troubleshooting notes.
 
-Responsible for:
+## Documentation Status
 
-* Organizations
-* Membership management
-* Roles and permissions
+WorkSphere is under active development.
 
-## Current Status
+Some detailed service documents describe earlier implementations or proposed designs.
 
-In Progress
+The primary architecture overview and ADRs should explicitly distinguish implemented functionality from future work.
 
-Focus Areas:
-
-* Authentication
-* Frontend foundation
-* Organization management
-
-## Long-Term Goals
-
-* Multi-tenant architecture
-* Organization management
-* Real-time collaboration
-* Chat and notifications
-* Event-driven orchestration
-* Production-grade observability
-* Scalable SaaS architecture
+The current source code remains authoritative when discrepancies exist.

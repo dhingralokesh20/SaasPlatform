@@ -36,7 +36,7 @@ Use **Redis for active OTP verification state** and **PostgreSQL for OTP lifecyc
 4. Write the active OTP hash to Redis with a TTL. On Redis write failure, attempt to mark the row FAILED and reject activation.
 5. Mark the PostgreSQL OTP ACTIVE, then write a Redis resend-cooldown key.
 6. On verification, read the Redis key, find the ACTIVE PostgreSQL record, compare the supplied hash, and either increment the Redis attempt counter or delete temporary keys and mark the record VERIFIED.
-7. A scheduled cleanup process handles stale PostgreSQL records; Redis TTL handles expiration of temporary keys.
+7. Redis TTL handles expiration of temporary keys. A cleanup worker exists for stale PostgreSQL records, but its schedule is not started yet (WS-023).
 
 ## Consequences
 

@@ -28,3 +28,12 @@ Backend service inherited frontend-style TS settings
 ts-node used esnext + bundler resolution
 Node.js (CommonJS runtime) could not execute module graph correctly
 Process exited silently without logs
+
+
+> **Status: Historical Design Proposal**
+>
+> This document records the original architectural exploration and may contain
+> proposed features that are not yet implemented.
+>
+> Refer to the current source code and Architecture Decision Records for
+> actual implementation details and known limitations.

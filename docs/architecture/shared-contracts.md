@@ -1,191 +1,148 @@
 # Shared Contracts
 
-`@worksphere/shared-contracts` contains the contracts shared between services.
+## Overview
 
-It is primarily used for:
+The `@worksphere/shared-contracts` package defines event contracts shared across WorkSphere services.
 
-* Kafka event envelopes
-* Event types
-* Event payloads
-* Shared DTOs/contracts that cross service boundaries
+Services use these contracts to exchange information without depending on another service's internal models or implementation.
 
-## Location
+## Package Structure
 
 ```text
-packages/
-└── shared-contracts/
-    ├── src/
-    │   ├── events/
-    │   ├── ...
-    │   └── index.ts
-    ├── package.json
-    └── tsconfig.json
+packages/shared-contracts/
+├── src/
+│   ├── events/
+│   │   ├── auth/
+│   │   ├── invitation/
+│   │   ├── aggregate-types.ts
+│   │   ├── base.event.ts
+│   │   ├── event-types.ts
+│   │   └── event.schema.ts
+│   └── index.ts
+├── package.json
+└── tsconfig.json
 ```
 
-## Using Shared Contracts
-
-Import contracts through the package:
+## Base Event Envelope
 
 ```ts
-import {
-  EventTypes,
-  PasswordResetRequestedEvent,
-} from "@worksphere/shared-contracts";
+export interface EventEnvelope<T> {
+  eventId: string;
+  eventType: string;
+  aggregateType: string;
+  aggregateId: string | null;
+  schemaVersion: number;
+  publishedAt: string;
+  payload: T;
+  source: string;
+}
 ```
 
-Do not import files directly from another service's source directory.
+## Runtime Validation
 
----
+TypeScript interfaces provide compile-time type checking but cannot validate incoming Kafka messages at runtime.
 
-## Adding a New Event
+The shared package therefore provides Zod schemas for supported events.
 
-When adding a Kafka event:
+Consumers validate incoming JSON against EventSchema before routing events to handlers.
 
-### 1. Create the payload contract
+The current validation schema accepts schemaVersion 1.
 
-Example:
+## Supported Events
+
+| Event | Aggregate Type | Purpose |
+|---|---|---|
+| OTP_REQUESTED | USER | OTP delivery |
+| PASSWORD_RESET_REQUESTED | USER | Password reset notification |
+| INVITATION_CREATED | INVITATION | Organization invitation notification |
+
+## OTP Delivery Contract
+
+OTP delivery events contain encrypted OTP envelopes instead of plaintext numeric OTPs.
 
 ```ts
-import { EventEnvelope } from "../base.event";
+export interface EncryptedOtpEnvelope {
+  version: 1;
+  algorithm: "aes-256-gcm";
+  keyVersion: number;
+  iv: string;
+  authTag: string;
+  ciphertext: string;
+}
 
 export interface OtpRequestedPayload {
   email: string;
-  otp: string;
-  type: string;
-  expiresInSeconds: number;
+  encryptedOtp: EncryptedOtpEnvelope;
+  year: string;
 }
 
 export type OtpRequestedEvent =
   EventEnvelope<OtpRequestedPayload> & {
     eventType: "OTP_REQUESTED";
-    aggregateType: "OTP";
+    aggregateType: "USER";
   };
 ```
 
-### 2. Add the event type
+The encryption envelope is a cross-service wire contract.
 
-Update the event constants:
+Changes must remain compatible with both the producing and receiving service.
 
-```ts
-export const EventTypes = {
-  PASSWORD_RESET_REQUESTED: "PASSWORD_RESET_REQUESTED",
-  OTP_REQUESTED: "OTP_REQUESTED",
-} as const;
-```
+## Adding a New Event
 
-### 3. Export the contract
+1. Define the event payload.
+2. Register its event type and aggregate type.
+3. Define the TypeScript event contract.
+4. Add runtime schema validation.
+5. Include the event in the shared discriminated union.
+6. Export the contract through the package entry point.
+7. Build the shared package.
+8. Update relevant producers and consumers.
+9. Test compatibility and unsupported-message behavior.
 
-Make sure the new contract is exported through the appropriate `index.ts`.
-
-Example:
-
-```ts
-export * from "./events/otp-requested.event";
-```
-
-### 4. Build shared contracts
-
-From the repository root:
+## Development Commands
 
 ```bash
 npm run build -w @worksphere/shared-contracts
-```
 
-If the package does not have a build script, use the package's configured build command.
+npm test -w @worksphere/shared-contracts
 
-### 5. Use it from a service
-
-```ts
-import {
-  EventTypes,
-  OtpRequestedEvent,
-} from "@worksphere/shared-contracts";
-```
-
----
-
-## Development Workflow
-
-When changing a shared contract:
-
-```text
-Modify contract
-      ↓
-Build shared-contracts
-      ↓
-Typecheck affected services
-      ↓
-Run tests
-      ↓
-Restart Docker services if required
-```
-
-For example:
-
-```bash
-npm run build -w @worksphere/shared-contracts
 npm run typecheck -w @apps/identity-service
+
+npm run typecheck -w @apps/workspace-service
+
 npm run typecheck -w @apps/notification-service
 ```
 
----
+## Versioning
 
-## Important Rules
+Published events should be treated as service APIs.
 
-### Shared contracts contain contracts, not business logic
+Prefer backward-compatible changes where consumers can support them.
 
-Good:
+Breaking changes require explicit versioning and coordinated rollout.
 
-```ts
-interface OtpRequestedPayload {
-  email: string;
-  otp: string;
-}
-```
+The current implementation validates version 1; support for multiple simultaneous schema versions remains future work.
 
-Avoid putting service-specific logic inside this package.
+## Guidelines
 
-### Treat published event contracts as APIs
+Shared contracts should not contain:
 
-Once an event is consumed by another service, changing its structure can break consumers.
+- Service-specific business logic.
+- Database models or repositories.
+- Redis implementation details.
+- Password hashes or OTP verification hashes.
+- Unnecessary sensitive data.
 
-Prefer backwards-compatible changes.
+Consumers should independently validate messages before trusting their contents.
 
-For example, adding an optional field is safer than renaming/removing an existing field.
+## Current Limitations
 
-### Never share sensitive internal implementation details
+Not all events published by Workspace Service have corresponding shared validation schemas.
 
-Do not expose:
+Shared envelope definitions and encryption utilities also require further consolidation.
 
-* database models
-* repositories
-* Redis keys
-* service internals
-* password hashes
-* OTP hashes
+## References
 
-Only expose information required by the receiving service.
-
----
-
-## Event Contract Example
-
-Identity Service publishes:
-
-```ts
-{
-  eventType: "OTP_REQUESTED",
-  aggregateType: "OTP",
-  aggregateId: "...",
-  payload: {
-    email: "user@example.com",
-    otp: "123456",
-    type: "LOGIN",
-    expiresInSeconds: 300
-  }
-}
-```
-
-Notification Service consumes the contract and handles the event without depending on Identity Service's implementation.
-
-This is the primary purpose of `@worksphere/shared-contracts`.
+- [Event-Driven Architecture](event-driven-architecture.md)
+- [Notification Service](notification-service.md)
+- [Architecture Decision Records](../adrs/)

@@ -178,9 +178,7 @@ Deletes session records whose `expiresAt` timestamp is in the past.
 
 Deletes revoked session records whose `revokedAt` timestamp is older than 30 days.
 
-These are repository capabilities.
-
-Their presence does not, by itself, establish that a production cleanup scheduler is configured or running.
+The Identity Service schedules both operations at startup through a BullMQ job that runs every six hours.
 
 ## Alternatives Considered
 

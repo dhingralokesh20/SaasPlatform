@@ -1,53 +1,48 @@
-# Request Sanitization
+# Request Normalization
 
 ## Purpose
 
-Incoming requests are normalized before business logic executes.
+Identity Service normalizes incoming request bodies before schema validation and business processing.
 
-This ensures consistent validation and storage.
+The objective is to reduce inconsistencies caused by formatting differences in user-supplied data.
 
----
+## Current Implementation
 
-# Current Sanitization
+The normalization middleware recursively traverses request bodies.
 
-Current middleware performs:
+String values are trimmed.
 
-- String trimming
-- Email normalization
-- Lowercase conversion for selected fields
+Fields named email or username are additionally converted to lowercase.
 
----
+Nested objects and arrays are also processed.
 
-# Benefits
+## Request Flow
 
-- Prevent duplicate accounts
-- Simplify validation
-- Consistent database values
-- Cleaner API contracts
-
----
-
-# Flow
-
-```text
-Incoming Request
-        │
-Sanitize Request
-        │
-Validation
-        │
-Business Logic
-        │
-Database
+```mermaid
+flowchart LR
+    Request --> Normalization
+    Normalization --> Validation
+    Validation --> BusinessLogic
 ```
 
----
+## Normalization vs Sanitization
 
-# Future Enhancements
+Normalization makes input representation consistent.
 
-Potential additions:
+It does not, by itself, prevent injection attacks, cross-site scripting or malicious input.
 
-- HTML sanitization
-- Unicode normalization
-- Phone normalization
-- Configurable field transformers
+Schema validation and safe persistence remain separate responsibilities.
+
+## Current Limitations
+
+The current middleware trims all string values, rather than restricting transformations to explicitly approved fields.
+
+This can also modify passwords, tokens and other values where exact character preservation may be required.
+
+## Future Improvements
+
+- Use field-specific normalization.
+- Preserve password and token values exactly.
+- Define explicit Unicode-normalization policies where appropriate.
+- Test nested payload transformations.
+- Keep input normalization separate from security validation.

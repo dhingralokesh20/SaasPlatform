@@ -1,389 +1,95 @@
 # Authentication Architecture
 
-## Purpose
+## Overview
 
-The authentication system is responsible for identity verification, session management, authorization bootstrap, and secure account recovery across WorkSphere.
+Identity Service owns platform-user authentication, session management, MFA and password recovery.
 
-The architecture prioritizes:
+The authentication implementation combines JWT-based tokens with persistent PostgreSQL session records and temporary Redis authentication state.
 
-- Security
-- Simplicity
-- Transactional consistency
-- Extensibility
-- Stateless API authentication
-- Future microservice readiness
+## Authentication Components
 
----
-
-# High Level Architecture
-
-```text
-                +----------------------+
-                |      Frontend        |
-                |      Angular         |
-                +----------+-----------+
-                           |
-                           |
-                     HTTP + Cookies
-                           |
-                           v
-                +----------------------+
-                |   Identity Service   |
-                |   Node.js + Express  |
-                +----------+-----------+
-                           |
-        +------------------+------------------+
-        |                  |                  |
-        v                  v                  v
-  PostgreSQL          Redis Cache        Email Service
-  Users               OTP Cache          (Current)
-  Sessions            Rate Limits
-  OTP History
-```
-
----
-
-# Core Components
-
-## Frontend
-
-Responsible for:
-
-- Login
-- Registration
-- Forgot Password
-- MFA Verification
-- Token refresh
-- Session bootstrap
-
-The frontend never stores refresh tokens manually.
-
-Authentication relies entirely on HttpOnly cookies.
-
----
-
-## Identity Service
-
-Responsible for:
-
-- Registration
-- Login
-- Logout
-- Refresh Token Rotation
-- MFA Verification
-- Password Reset
-- Session Validation
-- OTP Management
-- Email Verification
-
----
-
-## PostgreSQL
-
-Acts as the system of record.
-
-Stores:
-
-- Users
-- Sessions
-- OTP History
-
----
-
-## Redis
-
-Redis is intentionally limited to temporary authentication data.
-
-Current usage:
-
-- Active OTP storage
-- OTP cooldowns
-- Rate limiting
-
-Redis is never the source of truth for user identity.
-
----
-
-# Authentication Flows
+| Component | Responsibility |
+|---|---|
+| AuthService | Authentication workflows |
+| SessionRepository | Persistent session management |
+| LoginStateMachine | Login-state transition validation |
+| LoginChallengeService | Temporary MFA challenges |
+| OtpService | OTP generation and verification |
+| RateLimiterService | Authentication abuse prevention |
+| Outbox Worker | Asynchronous authentication notification events |
 
 ## Registration
 
-```text
-Validate Request
-        │
-Check Email
-        │
-Hash Password
-        │
-Create User
-        │
-Create Session
-        │
-Generate Tokens
-        │
-Commit Transaction
-        │
-Return Success
-```
+Registration validates account information, hashes the password, creates a platform-user record and establishes an authenticated session.
 
-Registration executes inside a database transaction to prevent partial user creation.
+User and session creation are coordinated through a database transaction.
 
----
+Access and refresh tokens are returned through cookies.
 
 ## Login
 
-```text
-Validate Credentials
-        │
-Find User
-        │
-Verify Password
-        │
-Check Authentication Policy
-        │
-        ├───────────────┐
-        │               │
-        │ MFA Disabled  │
-        │               │
-        ▼               ▼
-Create Session     Generate OTP Challenge
-Generate Tokens           │
-        │                 │
-        ▼                 ▼
-Return Login      Wait for OTP Verification
-```
-
-The login flow is implemented using a state machine to support future authentication methods without introducing conditional complexity.
-
----
-
-## MFA Verification
-
-```text
-Validate Challenge
-        │
-Load OTP
-        │
-Verify Hash
-        │
-Update OTP Status
-        │
-Create Session
-        │
-Generate Tokens
-        │
-Return Success
-```
-
-Only after successful OTP verification is a session created.
-
----
-
-## Refresh Token Rotation
-
-```text
-Receive Refresh Cookie
-        │
-Validate JWT
-        │
-Validate Session
-        │
-Generate New Refresh Token
-        │
-Update Session
-        │
-Generate Access Token
-        │
-Return New Cookies
-```
+The login workflow:
 
-Every refresh invalidates the previous refresh token.
+1. Checks authentication rate limits.
+2. Retrieves the account.
+3. Verifies the password.
+4. Determines whether MFA is required.
+5. Completes authentication or creates an MFA challenge.
 
-This prevents replay attacks using stolen refresh tokens.
+When MFA is disabled, session creation occurs immediately after successful credential validation.
 
----
+When MFA is enabled, tokens are issued only after OTP verification succeeds.
 
-## Logout
+## MFA
 
-```text
-Receive Request
-        │
-Locate Session
-        │
-Mark Session Revoked
-        │
-Clear Cookies
-        │
-Return Success
-```
+Login challenges are stored in Redis with a five-minute TTL.
 
----
+The challenge associates a user, current login state and remember-me preference with a challenge identifier.
 
-## Forgot Password
+OTP delivery occurs asynchronously through the transactional outbox and Notification Service.
 
-```text
-Validate Email
-        │
-Rate Limiter
-        │
-Generate OTP
-        │
-Send Email
-        │
-Return Generic Response
-```
+Successful verification completes authentication and removes the challenge.
 
-Responses remain intentionally generic to prevent email enumeration.
+Atomic single-use enforcement across OTP verification, session creation and challenge consumption remains a known implementation gap.
 
----
+## Session Management
 
-# Session Management
+PostgreSQL stores session records and refresh-token hashes.
 
-Every authenticated session has a corresponding database record.
+Refresh requests validate and lock the relevant session before rotating the token pair.
 
-Each session stores:
+Sessions can be revoked individually or for all devices.
 
-- User reference
-- Refresh token hash
-- Expiration
-- Last usage
-- Revocation status
+Session-aware endpoints check the database for active session state.
 
-The session table acts as the source of truth for active authentication.
+JWT-only endpoints do not provide the same immediate revocation guarantees.
 
----
+## Token Transport
 
-# Token Strategy
+Tokens are transmitted through browser cookies.
 
-## Access Token
+Cookies are set with HttpOnly and SameSite=Strict, and with Secure in production.
 
-Purpose
+Tests that check these attributes on real responses are still to be added.
 
-- Authenticate API requests
+## Password Recovery
 
-Characteristics
+The forgot-password workflow generates a reset token.
 
-- JWT
-- Short-lived
-- Stateless
+The token hash and notification outbox event are stored in the same database transaction.
 
----
+The reset token has a database-backed expiration time.
 
-## Refresh Token
+Notification Service delivers the reset link asynchronously.
 
-Purpose
+Successful password reset replaces the password hash and revokes existing sessions.
 
-- Maintain authenticated sessions
+Currently, password replacement and session revocation are separate database operations.
 
-Characteristics
+## Related Documentation
 
-- Long-lived
-- Stored as HttpOnly Cookie
-- Rotated after every refresh
-- Backed by a database session
-
----
-
-# OTP Architecture
-
-OTP records exist in two places.
-
-## Redis
-
-Stores
-
-- Active OTP hash
-- Expiration
-- Cooldowns
-
-Redis provides fast validation and automatic expiration.
-
----
-
-## PostgreSQL
-
-Stores
-
-- OTP history
-- Status
-- Attempts
-- Audit information
-
-This separation allows efficient verification while preserving audit history.
-
----
-
-# State Machines
-
-Authentication workflows use state machines instead of large conditional blocks.
-
-Current implementation:
-
-- Login
-
-Planned:
-
-- Forgot Password
-- Registration Verification
-- Account Recovery
-
-Benefits:
-
-- Predictable transitions
-- Easier testing
-- Reduced conditional complexity
-- Extensible authentication flows
-
----
-
-# Security Features
-
-Current security measures include:
-
-- Password hashing
-- JWT authentication
-- Refresh token rotation
-- Session revocation
-- HttpOnly cookies
-- OTP expiration
-- OTP rate limiting
-- Request sanitization
-- Transactional consistency
-- MFA support
-
----
-
-# Future Enhancements
-
-Planned improvements include:
-
-- Kafka event publishing
-- Outbox Pattern
-- Email service integration
-- Password policy enforcement
-- Session policy versioning
-- Passkeys (WebAuthn)
-- Authenticator Apps
-- Backup Codes
-- Multi-device session management
-- OAuth providers
-- SSO
-
----
-
-# Current Status
-
-| Feature | Status |
-|----------|--------|
-| Registration | Done |
-| Login | Done |
-| JWT Authentication | Done |
-| Refresh Token Rotation | Done |
-| Session Management | Done |
-| OTP Service | Done |
-| MFA Login | Done |
-| State Machines | Done (Login) |
-| Forgot Password | Next Step |
-| Kafka Integration | Planned |
-| Passkeys | Planned |
-| OAuth | Planned |
+- [Session Management](session-management.md)
+- [Refresh Token Rotation](refresh-token-rotation.md)
+- [OTP Architecture](otp-architecture.md)
+- [State Machines](state-machines.md)
+- [Rate Limiting](../rate-limiting.md)

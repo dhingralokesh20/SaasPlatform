@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-WorkSphere uses Kafka for asynchronous communication between independently deployed services.
+WorkSphere uses Kafka for asynchronous communication between separate services.
 
 Certain business operations require both a database change and the publication of a domain event.
 

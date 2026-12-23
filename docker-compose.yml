@@ -54,7 +54,7 @@ services:
   identity-service:
     build:
       context: .
-      dockerfile: ./apps/identity-service/Dockerfile
+      dockerfile: ./apps/identity-service/dockerfile
 
     container_name: worksphere-identity
 
@@ -97,7 +97,7 @@ services:
   workspace-service:
     build:
       context: .
-      dockerfile: ./apps/workspace-service/Dockerfile
+      dockerfile: ./apps/workspace-service/dockerfile
 
     container_name: worksphere-workspace
 
@@ -105,7 +105,7 @@ services:
       DEBUG_SERVICE: ${DEBUG_SERVICE:-}
 
     command: >
-      sh -c 'if [ "$DEBUG_SERVICE" = "worskspace" ];
+      sh -c 'if [ "$DEBUG_SERVICE" = "notification" ];
       then npm run dev:debug;
       else npm run dev;
       fi'
@@ -141,7 +141,7 @@ services:
   notification-service:
     build:
       context: .
-      dockerfile: ./apps/notification-service/Dockerfile
+      dockerfile: ./apps/notification-service/dockerfile
 
     container_name: worksphere-notification
 
@@ -160,7 +160,7 @@ services:
       DEBUG_SERVICE: ${DEBUG_SERVICE:-}
 
     command: >
-      sh -c 'if [ "$DEBUG_SERVICE" = "worskspace" ];
+      sh -c 'if [ "$DEBUG_SERVICE" = "workspace" ];
       then npm run dev:debug;
       else npm run dev;
       fi'
@@ -347,7 +347,7 @@ services:
   ui:
     build:
       context: .
-      dockerfile: ./apps/ui/Dockerfile
+      dockerfile: ./apps/ui/dockerfile
 
     container_name: worksphere-frontend
 

@@ -1,63 +1,61 @@
 # Authentication State Machines
 
-## Purpose
+## Overview
 
-Authentication workflows are modeled as state machines instead of nested conditional logic.
+WorkSphere models login progression using an explicit state machine.
 
-This keeps flows predictable and extensible.
+The state machine validates allowed transitions instead of relying exclusively on scattered conditional statements.
 
----
+## Implemented States
 
-# Why State Machines?
+- PASSWORD_VERIFIED
+- MFA_PENDING
+- AUTHENTICATED
 
-Benefits:
+## Transition Map
 
-- Explicit transitions
-- Easier testing
-- Reduced complexity
-- Better maintainability
-
----
-
-# Current Implementation
-
-Current state machine:
-
-- Login
-
----
-
-# Example
-
-```text
-LOGIN_STARTED
-      │
-      ▼
-PASSWORD_VERIFIED
-      │
-      ├────────► MFA_REQUIRED
-      │              │
-      │              ▼
-      │        MFA_VERIFIED
-      │              │
-      ▼              ▼
-AUTHENTICATED
+```mermaid
+stateDiagram-v2
+    [*] --> PASSWORD_VERIFIED
+    PASSWORD_VERIFIED --> AUTHENTICATED: MFA disabled
+    PASSWORD_VERIFIED --> MFA_PENDING: MFA enabled
+    MFA_PENDING --> AUTHENTICATED: Verification succeeds
+    AUTHENTICATED --> [*]
 ```
 
----
+## Login Challenge
 
-# Planned State Machines
+When MFA is required, Identity Service creates a Redis-backed challenge containing:
 
-- Forgot Password
-- Registration
-- Email Verification
-- Account Recovery
+- User identifier.
+- Email.
+- Login state.
+- Remember-me preference.
 
----
+The challenge identifier is returned to the client.
 
-# Design Principles
+Challenges expire after five minutes.
 
-- Immutable transitions
-- Invalid transitions rejected
-- Single responsibility
-- Workflow-specific state maps
+Successful MFA verification permits the transition to AUTHENTICATED and initiates session creation.
+
+## Responsibilities
+
+The state machine validates transition rules.
+
+The authentication service coordinates password verification, OTP verification, session creation and challenge consumption.
+
+## Current Limitations
+
+Validating a state transition does not guarantee that all associated business operations execute atomically.
+
+Concurrent MFA submissions and failures between session creation and challenge deletion require additional protection.
+
+## Future Extensions
+
+Potential additional state machines include:
+
+- Registration verification.
+- Password recovery.
+- Account recovery.
+
+These are not currently implemented as independent state machines.

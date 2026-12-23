@@ -6,7 +6,7 @@ Accepted — Partially Implemented
 
 ## Context
 
-WorkSphere uses Kafka to communicate domain events between independently deployed services.
+WorkSphere uses Kafka to communicate domain events between separate services.
 
 Kafka consumers may receive the same event multiple times due to:
 

@@ -649,3 +649,11 @@ The exact migration/index implementation will be finalized with the schema.
 12. **Distributed state machines are coordinated through explicit workflow steps, not distributed transactions.**
 13. **The frontend may carry workflow context, but it must never be trusted as the authority for invitation or membership state.**
 14. **Every security-sensitive decision is revalidated by the service that owns the relevant state.**
+
+> **Status: Historical Design Proposal**
+>
+> This document records the original architectural exploration and may contain
+> proposed features that are not yet implemented.
+>
+> Refer to the current source code and Architecture Decision Records for
+> actual implementation details and known limitations.

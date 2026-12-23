@@ -1,434 +1,143 @@
-# Authentication APIs
+# Authentication API Reference
 
 ## Overview
 
-This document describes the core authentication APIs implemented in the Identity Service.
+Identity Service exposes authentication endpoints under the service-local `/auth` route prefix.
 
-Covered APIs:
+Examples below refer to the Identity Service directly.
 
-1. Login
-2. Verify MFA
-3. Refresh Token Rotation
-4. Forgot Password
-5. Reset Password
+When using a gateway, apply its configured routing prefix.
 
+## Endpoint Summary
 
----
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /auth/register | Register a platform user |
+| POST | /auth/login | Authenticate credentials |
+| POST | /auth/verifyMFA | Verify an MFA challenge |
+| POST | /auth/resendMFA | Request another MFA OTP |
+| POST | /auth/refreshToken | Rotate authentication tokens |
+| POST | /auth/logout | Revoke current session |
+| POST | /auth/logoutAll | Revoke all user sessions |
+| GET | /auth/me | Retrieve authenticated context |
+| POST | /auth/password/forget | Request password reset |
+| POST | /auth/password/validateRequest | Validate reset token |
+| POST | /auth/password/reset | Reset the password |
 
-# 1. Login
+## Registration
 
-## Endpoint
+`POST /auth/register`
 
-```
-POST /auth/login
-```
-
-## Purpose
-
-Authenticates a user using email and password.
-
-If MFA is enabled, the user is moved into MFA pending state and an OTP challenge is created.
-
-If MFA is disabled, authentication is completed immediately and session tokens are generated.
-
-
-## Request Body
+Request:
 
 ```json
 {
   "email": "user@example.com",
-  "password": "Password@123",
-  "rememberMe": true
+  "password": "ExamplePassword!123",
+  "username": "exampleuser",
+  "firstName": "Example",
+  "lastName": "User"
 }
 ```
 
+Successful registration returns HTTP 201 and sets accessToken and refreshToken cookies.
 
-## Validation
+The response data contains user information.
 
-Schema:
+## Login
 
-```
-loginSchema
-```
+`POST /auth/login`
 
-Validates:
-
-- Email format
-- Password presence
-- rememberMe boolean
-
-
-## Flow
-
-```
-User Login Request
-
-        |
-        v
-
-Check Login Rate Limit
-
-        |
-        v
-
-Find User By Email
-
-        |
-        v
-
-Verify Password
-
-        |
-        v
-
-Login State Machine
-
-        |
-        +----------------+
-        |                |
-        v                v
-
- MFA Enabled       MFA Disabled
-
-
-        |                |
-        v                v
-
-
-Create MFA          Complete
-Challenge           Authentication
-
-
-        |
-        v
-
-
-Generate OTP
-
-
-        |
-        v
-
-
-Return challengeId
-```
-
-
-## Database Changes
-
-### MFA Enabled
-
-Creates login challenge:
-
-```
-LoginStateChallenge
-```
-
-Stores:
-
-- userId
-- email
-- challengeId
-- current state
-- rememberMe
-
-
-### MFA Disabled
-
-Creates:
-
-```
-Session
-```
-
-Stores:
-
-- userId
-- refresh token hash
-- expiry
-- revoke status
-
-
-## Redis Changes
-
-Login rate limit:
-
-```
-login:{email}
-```
-
-MFA OTP:
-
-```
-LOGIN_MFA:{email}
-```
-
-
-## Response
-
-### MFA Required
+Request:
 
 ```json
 {
-  "requiresMfa": true,
-  "challengeId": "uuid"
+  "email": "user@example.com",
+  "password": "ExamplePassword!123",
+  "rememberMe": false
 }
 ```
 
-
-### Successful Authentication
+If MFA is required:
 
 ```json
 {
-  "accessToken": "jwt-token",
-  "refreshToken": "refresh-token",
-  "user": {
-    "id": "uuid",
-    "email": "user@example.com"
+  "success": true,
+  "data": {
+    "requiresMfa": true,
+    "challengeId": "challenge-id"
   }
 }
 ```
 
+If MFA is not required, the response contains user information and authentication cookies are set.
 
-## Errors
+## MFA Verification
 
-| Error | Description |
-|---|---|
-| INVALID_CREDENTIALS | Email or password incorrect |
-| RATE_LIMIT_EXCEEDED | Too many login attempts |
-
-
----
-
-# 2. Verify MFA
-
-## Endpoint
-
-```
-POST /auth/verifyMFA
-```
-
-
-## Purpose
-
-Verifies OTP generated during MFA login flow.
-
-After successful verification, authentication is completed and user session is created.
-
-
-## Request Body
+`POST /auth/verifyMFA`
 
 ```json
 {
   "challengeId": "challenge-id",
-  "otp": "123456",
-  "rememberMe": true
+  "otp": "123456"
 }
 ```
 
+Successful verification establishes a session and sets authentication cookies.
 
-## Flow
+## Resend MFA
 
-```
-Verify MFA Request
-
-        |
-        v
-
-Find Login Challenge
-
-        |
-        v
-
-Verify OTP
-
-        |
-        v
-
-State Machine Transition
-
-MFA_PENDING
-
-        |
-        v
-
-AUTHENTICATED
-
-        |
-        v
-
-Create Session
-
-        |
-        v
-
-Generate Tokens
-```
-
-
-## Redis Changes
-
-Reads:
-
-```
-LOGIN_MFA:{email}
-```
-
-Deletes OTP after successful verification.
-
-
-## Database Changes
-
-Updates:
-
-```
-LoginStateChallenge
-```
-
-Creates:
-
-```
-Session
-```
-
-
-## Response
+`POST /auth/resendMFA`
 
 ```json
 {
-  "accessToken": "jwt-token",
-  "refreshToken": "refresh-token"
+  "challengeId": "challenge-id"
 }
 ```
 
+Resend is subject to OTP lifecycle and rate-limit restrictions.
 
-## Errors
+## Refresh Token
 
-| Error | Description |
-|---|---|
-| OTP_EXPIRED | OTP expired |
-| INVALID_OTP | Incorrect OTP |
-| OTP_LOCKED | Maximum attempts exceeded |
+`POST /auth/refreshToken`
 
+The refresh token is read from the refreshToken cookie.
 
----
+An empty JSON body may be supplied.
 
-# 3. Refresh Token Rotation
-
-## Endpoint
-
-```
-POST /auth/refreshToken
-```
-
-
-## Purpose
-
-Generates a new access token and refresh token pair.
-
-The old refresh token is revoked after successful rotation.
-
-
-## Request Body
+Successful refresh returns:
 
 ```json
 {
-  "refreshToken": "token"
+  "success": true
 }
 ```
 
+Updated access and refresh tokens are supplied through response cookies.
 
-## Flow
+## Current User
 
-```
-Refresh Token Request
+`GET /auth/me`
 
-        |
-        v
+Requires a valid access token and active database session.
 
-Validate Refresh Token
+Returns the authenticated request context within the standard response envelope.
 
-        |
-        v
+## Logout
 
-Find Session
+`POST /auth/logout`
 
-        |
-        v
+Revokes the current session and clears both authentication cookies.
 
-Check Session Validity
+## Logout All
 
-        |
-        v
+`POST /auth/logoutAll`
 
-Generate New Tokens
+Revokes all active sessions belonging to the authenticated user and clears the current authentication cookies.
 
-        |
-        v
+## Forgot Password
 
-Rotate Refresh Token
-
-        |
-        v
-
-Update Session
-```
-
-
-## Database Changes
-
-Updates:
-
-```
-Session
-```
-
-Changes:
-
-- refreshTokenHash
-- lastUsedAt
-- expiry
-
-
-## Security Features
-
-Implemented:
-
-- Refresh token hashing
-- Rotation
-- Session validation
-- Session revocation
-
-
-## Response
-
-```json
-{
-  "accessToken": "new-access-token",
-  "refreshToken": "new-refresh-token"
-}
-```
-
-
----
-
-# 4. Forgot Password
-
-## Endpoint
-
-```
-POST /auth/password/forget
-```
-
-
-## Purpose
-
-Starts password recovery flow.
-
-Generates reset token and creates an outbox event for future email processing.
-
-
-## Request Body
+`POST /auth/password/forget`
 
 ```json
 {
@@ -436,225 +145,49 @@ Generates reset token and creates an outbox event for future email processing.
 }
 ```
 
+For an eligible account, the password-reset token and notification event are persisted transactionally.
 
-## Flow
+Email delivery is asynchronous.
 
-```
-Forgot Password Request
+## Validate Reset Token
 
-        |
-        v
-
-Check Rate Limit
-
-        |
-        v
-
-Find User
-
-        |
-        v
-
-Generate Reset Token
-
-        |
-        v
-
-Hash Token
-
-        |
-        v
-
-Database Transaction
-
-        |
-        +----------------------+
-        |                      |
-        v                      v
-
-Update User            Create Outbox Event
-
-Reset Token            PASSWORD_RESET_REQUESTED
-
-
-        |
-        v
-
-Commit Transaction
-```
-
-
-## Database Changes
-
-User table:
-
-```
-resetTokenHash
-
-resetTokenExpiresAt
-```
-
-
-Outbox event:
-
-```
-eventType:
-PASSWORD_RESET_REQUESTED
-```
-
-
-## Redis Changes
-
-Rate limit key:
-
-```
-forgot-password:{email}
-```
-
-
-## Security Features
-
-Implemented:
-
-- Email enumeration prevention
-- Hashed reset token
-- Token expiry
-- Rate limiting
-
-
-## Response
+`POST /auth/password/validateRequest`
 
 ```json
 {
-  "success": true,
-  "message": "RESET_PASSWORD_LINK_GENERATED"
+  "token": "reset-token"
 }
 ```
 
+Validates the supplied reset token against the stored reset-token record.
 
----
+## Reset Password
 
-# 5. Reset Password
-
-## Endpoint
-
-```
-POST /auth/password/reset
-```
-
-
-## Purpose
-
-Validates reset token and updates user password.
-
-
-## Request Body
+`POST /auth/password/reset`
 
 ```json
 {
   "token": "reset-token",
-  "password": "NewPassword@123"
+  "password": "NewExamplePassword!123"
 }
 ```
 
+Replaces the password hash and revokes existing user sessions.
 
-## Flow
+The current reset-password request schema should be aligned with the registration password policy.
 
-```
-Reset Password Request
+## Error Responses
 
-        |
-        v
+Expected failures use structured application errors with machine-readable codes.
 
-Hash Token
+Authentication failures may return HTTP 401.
 
-        |
-        v
+Request validation and rate-limit failures use the corresponding configured application errors.
 
-Find User By Reset Token
+## Security Notes
 
-        |
-        v
+Authentication cookies are set with HttpOnly and SameSite=Strict, and with Secure in production.
 
-Validate Token Expiry
+Client applications must not assume that response bodies contain authentication tokens.
 
-        |
-        v
-
-Hash New Password
-
-        |
-        v
-
-Update Password
-
-        |
-        v
-
-Clear Reset Token
-```
-
-
-## Database Changes
-
-Updates:
-
-```
-User
-```
-
-Changes:
-
-```
-passwordHash
-
-resetTokenHash = null
-
-resetTokenExpiresAt = null
-```
-
-
-## Future Improvements
-
-- Invalidate all active sessions after password reset
-- Publish PASSWORD_CHANGED event
-- Send password changed notification
-
-
----
-
-# Authentication Architecture Summary
-
-Current authentication system:
-
-```
-Authentication
-
-    |
-    +---- Login
-    |
-    +---- MFA
-    |
-    +---- OTP Service
-    |
-    +---- Session Management
-    |
-    +---- Refresh Token Rotation
-    |
-    +---- Rate Limiting
-    |
-    +---- Forgot Password
-    |
-    +---- Reset Password
-    |
-    +---- Outbox Events
-```
-
-
-Future extensions:
-
-- Kafka events
-- Email Service
-- Notification Service
-- Workspace authentication flows
-```
+See the [Authentication Architecture](../authentication.md) for implementation details.

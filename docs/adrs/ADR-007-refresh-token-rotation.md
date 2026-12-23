@@ -124,7 +124,7 @@ The current implementation does not provide a retry grace period or idempotent r
 - Refresh token hashes are stored instead of plaintext credentials.
 - PostgreSQL transactions protect session state updates.
 - Row-level locking serializes concurrent refresh attempts.
-- Reuse of a rotated token triggers session revocation.
+- The design revokes the session when a rotated token is reused (see Current Limitations).
 - Session ownership is checked against JWT claims.
 
 ### Trade-offs
@@ -137,10 +137,11 @@ The current implementation does not provide a retry grace period or idempotent r
 
 ## Current Limitations
 
-1. Refresh JWT expiration is currently fixed at seven days, while database session expiration can vary with the remember-me setting. These lifetimes are not fully aligned.
-2. Refresh token reuse detection applies only while the referenced session is still active and retrievable.
-3. Session revocation does not automatically invalidate every previously issued access JWT at routes that validate JWTs without checking session state.
-4. No token-family history or device-aware compromise detection is implemented.
+1. Reuse detection is not yet reliable. The way refresh tokens are hashed and compared is being reworked (WS-021), so the revocation behaviour described above is the intended design, not a current guarantee.
+2. Refresh JWT expiration is currently fixed at seven days, while database session expiration can vary with the remember-me setting. These lifetimes are not fully aligned.
+3. Refresh token reuse detection applies only while the referenced session is still active and retrievable.
+4. Session revocation does not automatically invalidate every previously issued access JWT at routes that validate JWTs without checking session state.
+5. No token-family history or device-aware compromise detection is implemented.
 
 ## Future Considerations
 

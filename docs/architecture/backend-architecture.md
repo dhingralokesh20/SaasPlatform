@@ -1,247 +1,128 @@
 # Backend Architecture
 
-## Purpose
+## Overview
 
-The WorkSphere backend is designed around a modular service-oriented architecture that emphasizes maintainability, scalability, and clear separation of responsibilities.
+WorkSphere uses a service-oriented backend architecture implemented using Node.js, TypeScript, Express and PostgreSQL.
 
-Each service owns a well-defined domain while following consistent architectural patterns across the platform.
+Backend responsibilities are divided among Identity, Workspace and Notification services.
 
-The current implementation consists of a single Identity Service, with additional services planned as the platform grows.
+Each service maintains its own business logic and persistence layer while communicating through explicit service boundaries.
 
----
+## Service Responsibilities
 
-# High Level Architecture
+| Service | Domain |
+|---|---|
+| Identity | Authentication, platform users, sessions, MFA and password recovery |
+| Workspace | Organizations, memberships and local user projections |
+| Notification | Event consumption, email persistence, templates and delivery |
 
-```text
-                    +----------------------+
-                    |      Frontend        |
-                    |       Angular        |
-                    +----------+-----------+
-                               |
-                               |
-                          REST APIs
-                               |
-                               v
-                 +----------------------------+
-                 |      Identity Service      |
-                 |     Node.js + Express      |
-                 +-------------+--------------+
-                               |
-                +--------------+--------------+
-                |                             |
-                v                             v
-          PostgreSQL                     Redis
+## Request Processing
+
+Identity and Workspace services expose HTTP APIs using a layered architecture.
+
+```mermaid
+flowchart TD
+    Request --> Routes
+    Routes --> Middleware
+    Middleware --> Controllers
+    Controllers --> Services
+    Services --> Repositories
+    Repositories --> Database[(PostgreSQL)]
+    Services --> Redis[(Redis)]
 ```
 
----
+### Routes
 
-# Architectural Principles
+Define endpoints, associate middleware and delegate requests to controllers.
 
-The backend follows several core principles:
+Routes are registered through a configuration-driven route registration mechanism.
 
-- Domain-driven modularity
-- Layered architecture
-- Clear separation of concerns
-- Dependency injection
-- Transactional consistency
-- Reusable infrastructure
-- Framework independence within business logic
+### Middleware
 
----
+Handles cross-cutting request concerns such as:
 
-# Layered Architecture
+- Authentication.
+- Session validation where required.
+- Request normalization.
+- Schema validation.
+- Organization membership validation.
 
-Every service follows the same layered structure.
+### Controllers
 
-```text
-HTTP Request
-      │
-      ▼
-Routes
-      │
-      ▼
-Controllers
-      │
-      ▼
-Services
-      │
-      ▼
-Repositories / Infrastructure
-      │
-      ▼
-Database
-```
+Translate incoming HTTP requests into service calls and return standardized responses.
 
-Each layer has a single responsibility.
+Application business logic should remain within service-layer components.
 
----
+### Services
 
-# Layer Responsibilities
+Implement business operations and coordinate transactions, repositories and infrastructure dependencies.
 
-## Routes
+### Repositories
 
-Responsibilities:
+Encapsulate database interaction and persistence operations.
 
-- Define endpoints
-- Register middleware
-- Forward requests to controllers
+Sequelize is used for model definitions, transactions and database queries.
 
-Routes should contain no business logic.
+## Asynchronous Processing
 
----
+Not every business operation executes entirely within an HTTP request.
 
-## Controllers
+Identity and Workspace use transactional outbox workers to publish domain events.
 
-Responsibilities:
+Notification Service consumes supported events and creates persistent email records.
 
-- Parse requests
-- Validate inputs
-- Call services
-- Return HTTP responses
+A separate background worker processes queued emails.
 
-Controllers remain thin and delegate business rules to services.
+## Database Strategy
 
----
+Services use separate logical PostgreSQL databases within the local PostgreSQL instance.
 
-## Services
+Redis is used for selected temporary operations, including:
 
-Services contain the application's business logic.
+- OTP verification state.
+- Authentication-related challenges.
+- Rate limiting.
+- Organization creation idempotency.
 
-Responsibilities include:
+PostgreSQL remains the authoritative store for persistent domain records.
 
-- Authentication
-- Session management
-- OTP verification
-- Transactions
-- Cross-component orchestration
+## Transaction Management
 
-Business rules should exist only within this layer.
-
----
-
-## Repositories
-
-Repositories are responsible for data persistence.
-
-Responsibilities:
-
-- Database interaction
-- Query abstraction
-- Persistence logic
-
-Repositories should not contain business rules.
-
----
-
-# Shared Infrastructure
-
-Shared components include:
-
-- Error handling
-- Request validation
-- Request sanitization
-- Middleware
-- Authentication utilities
-- Logging
-- Configuration
-- Utility functions
-
-These components are reusable across services.
-
----
-
-# Dependency Flow
-
-Dependencies always flow downward.
-
-```text
-Routes
-    │
-Controllers
-    │
-Services
-    │
-Repositories
-```
-
-Lower layers never depend on higher layers.
-
----
-
-# Database Strategy
-
-The backend currently uses PostgreSQL as the primary datastore.
-
-Responsibilities include:
-
-- Persistent application data
-- Transactions
-- Session storage
-- Audit history
-
-Redis is used only for temporary, short-lived data such as OTPs and rate limiting.
-
----
-
-# Error Handling
-
-Errors are centralized through a shared application error model.
-
-Benefits include:
-
-- Consistent API responses
-- Standardized error codes
-- Simplified debugging
-- Predictable client behavior
-
----
-
-# Transactions
-
-Database transactions are used whenever multiple operations must succeed or fail together.
+Database transactions coordinate operations that must succeed or fail together.
 
 Examples include:
 
-- User registration
-- Login and session creation
-- Password reset
-- Refresh token rotation
+- User registration and session creation.
+- Refresh-token rotation.
+- OTP record and outbox-event creation.
+- Password-reset token and event creation.
+- Organization and initial membership creation.
 
----
+Transactions do not extend across PostgreSQL, Redis, Kafka or external email providers.
 
-# Scalability
+Cross-system failure handling requires explicit recovery and reconciliation strategies.
 
-The architecture is designed to evolve into multiple independent services without requiring significant structural changes.
+## Validation and Error Handling
 
-Future services may include:
+WorkSphere uses Zod for request and event validation.
 
-- Workspace Service
-- Notification Service
-- File Service
-- Search Service
-- Analytics Service
+Application errors provide structured error codes and HTTP responses.
 
-Each service will follow the same architectural conventions.
+Unexpected internal failures are handled by centralized error middleware.
 
----
+## Architectural Constraints
 
-# Current Status
+- Avoid direct runtime access to another service's database.
+- Keep shared packages focused on cross-service contracts.
+- Avoid holding database transactions open during external network operations.
+- Treat asynchronous event processing as potentially duplicated.
+- Enforce authorization within the owning service.
 
-Current backend services:
+The current user-projection synchronization script is an explicit exception to the direct-database-access guideline.
 
-- Identity Service
+## Related Documentation
 
-Primary technologies:
-
-- Node.js
-- Express
-- TypeScript
-- PostgreSQL
-- Redis
-
-Future integrations:
-
-- Kafka
-- Outbox Pattern
-- Object Storage (S3-compatible)
-- Background Workers
+- [Architecture Overview](architecture-overview.md)
+- [Event-Driven Architecture](event-driven-architecture.md)
+- [Transactional Outbox](outbox-pattern.md)
+- [Architecture Decision Records](../adrs/)

@@ -89,3 +89,11 @@ npm why typescript
 * Always inspect dependency trees before modifying application code.
 * For monorepos, `npm ls` and `npm why` are often more useful than immediately changing configuration files.
 * If an application builds and runs successfully, verify whether the issue is a tooling problem before changing business logic.
+
+> **Status: Historical Design Proposal**
+>
+> This document records the original architectural exploration and may contain
+> proposed features that are not yet implemented.
+>
+> Refer to the current source code and Architecture Decision Records for
+> actual implementation details and known limitations.

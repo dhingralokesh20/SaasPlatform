@@ -1,43 +1,41 @@
 # API Conventions
 
-## Purpose
+## Overview
 
-This document defines common API standards followed by WorkSphere backend services.
+Identity and Workspace services expose HTTP APIs using Express.
 
-Consistency across APIs improves maintainability and frontend integration.
+Routes are registered through service-specific configuration and controller mappings.
 
----
+## Route Organization
 
-# API Versioning
+Service-local routes are grouped by business domain.
 
-All APIs use versioned routes.
+Examples:
 
-Example:
-
+```text
+POST /auth/login
+GET  /auth/me
+POST /auth/refreshToken
+GET  /organization/list
 ```
-/api/v1/auth/login
-```
 
-Versioning allows future changes without breaking existing clients.
+Nginx provides service-specific routing prefixes in the Docker environment.
 
----
+Explicit API version prefixes such as `/v1` are not currently implemented.
 
-# HTTP Methods
+## HTTP Methods
 
-Common usage:
-
-| Method | Purpose |
+| Method | Usage |
 |---|---|
-| GET | Fetch resources |
-| POST | Create resources |
-| PUT | Update resources |
-| DELETE | Remove resources |
+| GET | Retrieve resources |
+| POST | Create resources or execute workflows |
+| PATCH | Partially update resources |
+| PUT | Update resources where supported |
+| DELETE | Remove or disable resources |
 
----
+A DELETE operation may perform soft deactivation rather than physical deletion.
 
-# Response Format
-
-Successful response:
+## Successful Responses
 
 ```json
 {
@@ -46,81 +44,42 @@ Successful response:
 }
 ```
 
----
+Some successful operations return only a success flag.
 
-Error response:
+## Error Responses
 
 ```json
 {
   "success": false,
-  "message": "Error message",
+  "message": "Request could not be completed",
   "code": "ERROR_CODE"
 }
 ```
 
----
+Additional error data may be included where applicable.
 
-# HTTP Status Codes
+## Validation
 
-Common usage:
+Request payloads are validated using Zod schemas.
 
-| Status | Usage |
-|---|---|
-| 200 | Successful request |
-| 201 | Resource created |
-| 400 | Validation error |
-| 401 | Authentication required |
-| 403 | Permission denied |
-| 404 | Resource not found |
-| 500 | Internal server error |
+Request normalization may occur before validation.
 
----
+Business invariants and authorization checks remain service-layer responsibilities.
 
-# Error Codes
+## Authentication
 
-Errors contain stable machine-readable codes.
+Authentication uses access-token cookies.
 
-Example:
+Refresh-token cookies are used for access-token renewal.
 
-```json
-{
- "code": "INVALID_OTP"
-}
-```
+Protected routes apply authentication or session-validation middleware according to their requirements.
 
-Frontend uses codes instead of matching messages.
+Organization access additionally requires membership validation.
 
----
+## Future Improvements
 
-# Validation
-
-Requests are validated before business logic execution.
-
-Validation responsibilities:
-
-- Required fields
-- Data formats
-- Business constraints
-
----
-
-# Authentication
-
-Protected routes require valid authentication context.
-
-Authentication is handled through:
-
-- Access tokens
-- Session validation
-- Refresh token rotation
-
----
-
-# Future Improvements
-
-Planned:
-
-- Pagination standards
-- Filtering conventions
-- OpenAPI documentation
-- API contract testing
+- Explicit API versioning.
+- OpenAPI documentation.
+- Consistent pagination and filtering.
+- Unified API error contracts.
+- API compatibility tests.
