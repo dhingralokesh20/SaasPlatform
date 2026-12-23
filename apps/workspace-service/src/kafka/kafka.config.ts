@@ -5,5 +5,5 @@ export const kafkaConfig = {
     "kafka-3:9092",
   ],
 
-  clientId: "identity-service",
+  clientId: "workspace-service",
 };
