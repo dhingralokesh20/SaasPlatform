@@ -1,7 +1,7 @@
+import { UniqueConstraintError } from "sequelize";
 import { Email } from "../../db/models/email.model";
 import { EmailStatus } from "../../constants/emailConstants";
 import { BaseRepository } from "./base.repository";
-import { CreateEmailInput } from "../../types/email.types";
 
 class EmailRepository extends BaseRepository<Email> {
   constructor() {
@@ -61,18 +61,53 @@ class EmailRepository extends BaseRepository<Email> {
     );
   }
 
-  async createIfNotExists(data: CreateEmailInput) {
+  /**
+   * Idempotent by eventId, so a redelivered event returns the email already
+   * queued instead of failing on the unique constraint (which would make the
+   * Kafka consumer retry the message indefinitely). Concurrent deliveries can
+   * both pass the lookup; the one that loses the insert returns the winner's row.
+   */
+  async createIfNotExists(data: NewEmail) {
     const existing = await this.findByEventId(data.eventId);
 
     if (existing) {
       return existing;
     }
 
-    return this.create({
-      ...data,
-      status: EmailStatus.PENDING,
-    });
+    try {
+      return await this.create(data);
+    } catch (error) {
+      if (!isEventIdConflict(error)) {
+        throw error;
+      }
+
+      const conflicting = await this.findByEventId(data.eventId);
+
+      if (!conflicting) {
+        throw error;
+      }
+
+      return conflicting;
+    }
   }
 }
+
+type NewEmail = Pick<
+  Email,
+  "eventId" | "type" | "to" | "template" | "payload" | "metadata"
+> & { status: EmailStatus };
+
+// Postgres reports the violated columns in `fields`; only the eventId
+// constraint means "already queued". Anything else (e.g. the primary key) is a
+// real error.
+const isEventIdConflict = (error: unknown) => {
+  if (!(error instanceof UniqueConstraintError)) {
+    return false;
+  }
+
+  const fields = Object.keys(error.fields ?? {});
+
+  return fields.length === 1 && fields[0] === "eventId";
+};
 
 export const emailRepository = new EmailRepository();

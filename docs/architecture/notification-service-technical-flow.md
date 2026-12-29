@@ -1,383 +1,131 @@
-# Notification Service Architecture
+# Notification Service — Technical Flow
 
-## Overview
+## Request Lifecycle
 
-The Notification Service is responsible for processing asynchronous events published by other microservices and performing notification-related actions (emails, SMS, push notifications, etc.).
+```mermaid
+sequenceDiagram
+    participant Kafka
+    participant Consumer
+    participant Router
+    participant Handler
+    participant EmailDB as Email Repository
+    participant Worker
+    participant SMTP
 
-It follows an event-driven architecture using Kafka.
-
----
-
-# High-Level Flow
-
-```text
-Identity Service
-        │
-        ▼
-    Outbox Table
-        │
-        ▼
- Outbox Worker
-        │
-        ▼
- Kafka Producer
-        │
-        ▼
-=============================
-          Kafka
-=============================
-        │
-        ▼
-Notification Consumer
-        │
-        ▼
-Identity Event Router
-        │
-        ▼
-Specific Event Handler
-        │
-        ▼
-Notification Service
-        │
-        ▼
-Notification Provider
-        │
-        ▼
-Email / SMS / Push Notification
+    Kafka->>Consumer: Domain event
+    Consumer->>Consumer: Parse and validate
+    Consumer->>Router: Validated event
+    Router->>Handler: Route by event type
+    Handler->>EmailDB: Create if not exists by eventId
+    EmailDB-->>Handler: Email record
+    Handler-->>Consumer: Processing complete
+    Worker->>EmailDB: Retrieve pending emails
+    Worker->>EmailDB: Mark PROCESSING
+    Worker->>Worker: Render template
+    Worker->>SMTP: Send email
+    SMTP-->>Worker: Delivery submission result
+    Worker->>EmailDB: Record SENT or FAILED
 ```
 
----
+## Consumer Entry Point
 
-# Responsibilities
+The Identity and Workspace consumers subscribe to their corresponding domain topics.
 
-## 1. Kafka Consumer
+Both use eventMessageHandler as the active KafkaJS adapter.
 
-**Location**
+The shared processEvent function:
 
-```
-src/consumers/
-```
+1. Rejects null message values.
+2. Parses incoming JSON.
+3. Validates the event against EventSchema.
+4. Delegates to the supplied event router.
 
-Example:
+## Event Routing
 
-```
-identity.consumer.ts
-```
+Domain routers select handlers according to eventType.
 
-### Responsibility
+Unsupported routes raise a PermanentEventError.
 
-The consumer should only:
+Handlers translate validated domain-event payloads into notification-specific operations.
 
-* Subscribe to Kafka topics
-* Read incoming messages
-* Parse the event
-* Pass it to the router
+## Email Persistence
 
-The consumer should **never** contain business logic.
+The email service delegates persistent record creation to the email repository.
 
-### Flow
+The repository's createIfNotExists operation uses eventId as its idempotency key.
 
-```text
-Kafka
-   │
-   ▼
-Read Message
-   │
-   ▼
-Parse JSON
-   │
-   ▼
-handleIdentityEvent(event)
-```
+It first checks for an existing record.
 
----
+If concurrent consumers encounter an eventId uniqueness violation, the losing operation retrieves the existing record instead of repeatedly failing.
 
-# 2. Event Router
+Other database failures are propagated.
 
-**Location**
+## Email Processing States
 
-```
-src/router/
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PROCESSING
+    PROCESSING --> SENT: Provider accepts request
+    PROCESSING --> FAILED: Processing failure
 ```
 
-Example:
+SENT indicates that the configured provider accepted the send request.
 
-```
-identityEvent.router.ts
-```
+It does not guarantee delivery to the recipient's inbox.
 
-### Responsibility
+## OTP Template Rendering
 
-The router decides **which handler** should process a particular event.
+For OTP email records, the worker:
 
-It acts as the entry point for all events coming from a service.
+1. Reads the encrypted OTP envelope.
+2. Validates and decrypts the envelope.
+3. Validates that the decrypted value contains numeric characters.
+4. Supplies the OTP to the template renderer in memory.
+5. Sends the rendered email through the configured provider.
 
-Example:
+Malformed encrypted payloads fail processing.
 
-```text
-PASSWORD_RESET_REQUESTED
-            │
-            ▼
-passwordResetHandler
+Legacy plaintext-only OTP records are not supported.
 
-USER_REGISTERED
-            │
-            ▼
-userRegisteredHandler
+## Message Processing Failures
 
-EMAIL_VERIFIED
-            │
-            ▼
-emailVerifiedHandler
-```
+Permanent failures include:
 
-The router should not contain business logic.
+- Null message values.
+- Malformed JSON.
+- Invalid event schemas.
+- Unsupported event routes.
 
-Its only responsibility is dispatching events.
+Other failures are classified as potentially transient.
 
----
+The active consumer adapter logs and propagates processing errors.
 
-# 3. Event Handlers
+## Retry Components
 
-**Location**
+The repository contains separate retry-aware handlers, retry consumers, retry publishers and database-backed retry repositories.
 
-```
-src/handlers/
-```
+These components preserve original source-message identity and failure metadata.
 
-Example:
+Database retry jobs support concurrent claiming, leases and fencing.
 
-```
-handlers/
-    identity/
-        passwordReset.handler.ts
-        userRegistered.handler.ts
-        emailVerified.handler.ts
-```
+The DLQ worker separates Kafka publication from database completion.
 
-### Responsibility
+The full retry-aware processing pipeline is not currently started by the service bootstrap.
 
-Each handler is responsible for exactly one event.
+## Failure Boundaries
 
-Example:
+| Scenario | Current Behavior |
+|---|---|
+| Event redelivered | Existing email record is returned |
+| Concurrent duplicate email insertion | Unique constraint protects record creation |
+| Invalid event | Classified and propagated as a processing failure |
+| Worker crashes after claiming email | Email may remain PROCESSING |
+| Provider accepts email but completion update fails | Delivery outcome may become ambiguous |
+| Multiple workers select the same pending email | Duplicate delivery is possible |
 
-```
-PASSWORD_RESET_REQUESTED
-```
+## Related Documentation
 
-The handler should:
-
-* validate payload if required
-* perform business logic
-* invoke Notification Service
-
-The handler should not know:
-
-* Kafka
-* Consumer implementation
-* Topic names
-* Email provider implementation
-
----
-
-# 4. Notification Service
-
-**Location**
-
-```
-src/services/
-```
-
-Example
-
-```
-notification.service.ts
-email.service.ts
-```
-
-### Responsibility
-
-Contains reusable notification business logic.
-
-Examples:
-
-* Send password reset email
-* Send welcome email
-* Send workspace invitation
-* Send verification email
-
-Handlers delegate work to the service.
-
----
-
-# 5. Notification Provider
-
-**Location**
-
-```
-src/providers/
-```
-
-Examples
-
-```
-smtp.provider.ts
-resend.provider.ts
-ses.provider.ts
-```
-
-### Responsibility
-
-Responsible for communicating with external notification providers.
-
-Examples
-
-* SMTP
-* Amazon SES
-* Resend
-* SendGrid
-
-The Notification Service should depend on the provider, not vice versa.
-
----
-
-# Complete Request Flow
-
-```text
-Forgot Password API
-        │
-        ▼
-Identity Service
-        │
-        ▼
-Create Outbox Event
-        │
-        ▼
-Database Transaction Commit
-        │
-        ▼
-Outbox Worker
-        │
-        ▼
-Kafka Producer
-        │
-        ▼
-identity.events Topic
-        │
-        ▼
-Notification Consumer
-        │
-        ▼
-Identity Event Router
-        │
-        ▼
-Password Reset Handler
-        │
-        ▼
-Email Service
-        │
-        ▼
-SMTP / Resend / SES
-        │
-        ▼
-User receives email
-```
-
----
-
-# Folder Structure
-
-```text
-src
-│
-├── consumers
-│      identity.consumer.ts
-│
-├── router
-│      identityEvent.router.ts
-│
-├── handlers
-│      identity
-│          passwordReset.handler.ts
-│          userRegistered.handler.ts
-│          emailVerified.handler.ts
-│
-├── services
-│      notification.service.ts
-│      email.service.ts
-│
-├── providers
-│      smtp.provider.ts
-│      resend.provider.ts
-│
-├── templates
-│
-├── kafka
-│
-└── logger
-```
-
----
-
-# Why this Architecture?
-
-## Single Responsibility Principle
-
-Consumer
-
-* Reads Kafka messages.
-
-Router
-
-* Chooses the correct handler.
-
-Handler
-
-* Handles one business event.
-
-Service
-
-* Contains reusable notification logic.
-
-Provider
-
-* Communicates with external services.
-
-Every layer has exactly one responsibility.
-
----
-
-# Advantages
-
-* Thin Kafka consumers
-* Easy to add new events
-* Easy to test handlers independently
-* Email provider can be changed without modifying handlers
-* Supports multiple notification channels (Email, SMS, Push)
-* Highly scalable as the number of events grows
-* Follows clean architecture and separation of concerns
-
----
-
-# Future Expansion
-
-New events only require:
-
-1. Publish a new event from a producer service.
-2. Add a new handler.
-3. Register the handler in the router.
-
-No changes are required in the Kafka consumer.
-
-Examples:
-
-* USER_REGISTERED
-* EMAIL_VERIFIED
-* ACCOUNT_LOCKED
-* LOGIN_ALERT
-* WORKSPACE_INVITATION
-* PASSWORD_CHANGED
-* PAYMENT_RECEIVED
-* SUBSCRIPTION_EXPIRED
-
-This keeps the Notification Service extensible while maintaining a clean and predictable architecture.
+- [Notification Service](notification-service.md)
+- [Event-Driven Architecture](event-driven-architecture.md)
+- [Transactional Outbox](outbox-pattern.md)

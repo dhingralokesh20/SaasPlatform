@@ -837,3 +837,12 @@ The final architecture we are moving toward is:
 The key principle is:
 
 > **Postgres owns truth, Redis accelerates context, Outbox guarantees event publication, Kafka distributes domain changes, and idempotency makes commands safe to retry.**
+
+
+> **Status: Historical Design Proposal**
+>
+> This document records the original architectural exploration and may contain
+> proposed features that are not yet implemented.
+>
+> Refer to the current source code and Architecture Decision Records for
+> actual implementation details and known limitations.

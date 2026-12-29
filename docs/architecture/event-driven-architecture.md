@@ -1,874 +1,169 @@
-# Worksphere Event Driven Architecture
+# Event-Driven Architecture
 
 ## Overview
 
-Worksphere uses an event-driven architecture to enable asynchronous communication between services.
+WorkSphere uses Apache Kafka for asynchronous communication between backend services.
 
-The main goal is to reduce tight coupling between microservices and allow services to react to business events independently.
+Domain events communicate business changes without requiring the producing service to synchronously execute downstream operations.
 
-The current architecture uses:
+The architecture combines:
 
-- Transactional Outbox Pattern
-- Apache Kafka
-- Kafka KRaft mode cluster
-- Event Envelope contracts
-- Asynchronous event publishing
+- Transactional outbox.
+- Domain-oriented Kafka topics.
+- Shared event contracts.
+- Event validation.
+- Idempotent notification persistence.
+- Background processing.
 
+## Kafka Infrastructure
 
-High-level architecture:
+The local development environment defines three Kafka nodes operating in KRaft mode.
 
-```
-                    Identity Service
+Each node performs broker and controller responsibilities.
 
-                          |
-                          |
-                          | Database Transaction
-                          |
-              +-----------+------------+
-              |                        |
-              v                        v
+Configured cluster defaults include:
 
-        Users Table            Outbox Events Table
+| Configuration | Value |
+|---|---|
+| Broker/controller nodes | 3 |
+| Default topic replication factor | 3 |
+| Minimum in-sync replicas | 2 |
+| Producer acknowledgements | All in-sync replicas |
 
-                                         |
-                                         |
-                                         | Outbox Worker
-                                         |
-                                         v
+These are local cluster configurations, not guarantees of production availability.
 
-                                  Kafka Producer
+## Event Publishing Flow
 
-                                         |
-                                         |
-                                         v
-
-                               Kafka KRaft Cluster
-
-                                         |
-                                         |
-                                         v
-
-                           Other Microservices Consumers
+```mermaid
+flowchart TD
+    BusinessOperation --> Transaction[PostgreSQL Transaction]
+    Transaction --> BusinessData[(Business Data)]
+    Transaction --> Outbox[(Outbox Events)]
+    Outbox --> Worker[Outbox Worker]
+    Worker --> Kafka[Kafka]
+    Kafka --> Consumer[Notification Consumer]
+    Consumer --> Validation[Shared Event Schema Validation]
+    Validation --> Handler[Domain Event Handler]
+    Handler --> EmailQueue[(Email Queue)]
 ```
 
+Business records and their corresponding event intent are persisted atomically.
 
----
-
-# Kafka Infrastructure
-
-## Kafka Cluster
-
-Worksphere runs a 3-node Apache Kafka cluster using KRaft mode.
-
-Cluster:
-
-```
-kafka-1
-kafka-2
-kafka-3
-```
-
-Each Kafka node acts as both:
-
-- Broker
-- Controller
-
-
-Responsibilities:
-
-### Broker
-
-Handles:
-
-- Producer requests
-- Consumer requests
-- Topic partitions
-- Message storage
-
-
-### Controller
-
-Handles:
-
-- Cluster metadata
-- Partition leadership
-- Broker membership
-- Leader elections
-
-
-Kafka runs without ZooKeeper using the KRaft consensus protocol.
-
-
----
-
-# KRaft Architecture
-
-Kafka uses controller quorum for metadata management.
-
-Controller quorum:
-
-```
-kafka-1:9093
-kafka-2:9093
-kafka-3:9093
-```
-
-
-Configuration:
-
-```
-1@kafka-1:9093
-2@kafka-2:9093
-3@kafka-3:9093
-```
-
-
-Kafka requires majority of controllers to be available.
-
-Example:
-
-```
-3 Controllers
-
-Controller 1  ✅
-Controller 2  ✅
-Controller 3  ❌
-
-
-Quorum available
-```
-
-The cluster can continue operating because majority is maintained.
-
-
----
-
-# Kafka Topic Design
+Kafka publication occurs asynchronously after transaction completion.
 
 ## Topic Strategy
 
-Events are grouped by service/domain instead of creating one topic per event.
+Topics are organized around producing service domains.
 
-Current topic:
+| Topic | Producer | Current Consumer |
+|---|---|---|
+| identity.events | Identity Service | Notification Service |
+| workspace.events | Workspace Service | Notification Service |
 
-```
-identity.events
-```
+Events are distinguished through their event type rather than requiring a dedicated topic for every business operation.
 
+## Event Envelope
 
-The event type is stored inside the message payload.
+Each event contains:
 
+- eventId
+- eventType
+- aggregateType
+- aggregateId
+- schemaVersion
+- source
+- publishedAt
+- payload
 
-Example:
+The event identifier remains stable across outbox publication attempts.
 
-```
-identity.events
+The current publisher populates publishedAt using the persisted event creation timestamp.
 
-    |
-    |
-    +-- USER_REGISTERED
-    |
-    +-- PASSWORD_RESET_REQUESTED
-    |
-    +-- PASSWORD_CHANGED
-```
+## Message Partitioning
 
+Kafka messages use aggregateId as their partition key when available, otherwise eventId.
 
-## Why not create topics like:
+This helps group related events into the same partition.
 
-```
-PASSWORD_RESET_REQUESTED
-USER_REGISTERED
-USER_CREATED
-```
+However, the current architecture does not guarantee strict end-to-end aggregate ordering across concurrent publishers, retries and consumers.
 
-Because large systems can have hundreds of events.
+## Supported Notification Contracts
 
-Instead:
+The shared event schema currently supports:
 
-```
-Domain Topic
-     |
-     |
-     + Event Type
-```
+- OTP_REQUESTED
+- PASSWORD_RESET_REQUESTED
+- INVITATION_CREATED
 
+Workspace additionally produces organization-created, updated and deleted events.
 
-This keeps topic management simpler.
+Those organization lifecycle events are not currently supported by the Notification Service's shared validation and routing pipeline.
 
+Their consumer-facing contracts and intended routing require further alignment.
 
----
+## Producer Reliability
 
-# Event Envelope
+Identity and Workspace use PostgreSQL-backed transactional outbox workers.
 
-All services communicate using a common event structure.
+The workers support:
 
-Example:
+- Concurrent claiming using SKIP LOCKED.
+- Persistent retry scheduling.
+- Bounded exponential backoff.
+- Stale-processing recovery.
+- Claim renewal and fencing.
 
-```json
-{
-  "eventId": "uuid",
-  "eventType": "PASSWORD_RESET_REQUESTED",
-  "aggregateType": "USER",
-  "aggregateId": "user-id",
-  "version": 1,
-  "source": "identity-service",
-  "publishedAt": "timestamp",
-  "payload": {}
-}
-```
+Kafka publication occurs outside the database claim transaction.
 
+## Consumer Reliability
 
-## Fields Explanation
+Notification Service validates received messages using shared Zod schemas.
 
+Email records are created idempotently using a database uniqueness constraint on eventId.
 
-### eventId
+Consumer startup failures are retried with bounded increasing delays.
 
-Unique identifier for every event.
+## Retry and Dead-Letter Architecture
 
-Used for:
+Additional components exist for:
 
-- Tracking
-- Debugging
-- Idempotency
+- Permanent and transient failure classification.
+- Kafka retry topics.
+- Retry envelopes.
+- Database-backed retry jobs.
+- Claim leases.
+- Dead-letter publication.
 
+The current retry-topic policy specifies three retries after the initial attempt, using 5-second, 15-second and 45-second delays.
 
-### eventType
+These components are not fully wired into the active notification consumer lifecycle.
 
-Business event name.
+The active consumers still log and propagate processing failures.
 
-Example:
+## Delivery Semantics
 
-```
-PASSWORD_RESET_REQUESTED
-```
+WorkSphere is designed around at-least-once messaging.
 
+Duplicate publication may occur if Kafka accepts a message before the outbox worker records completion.
 
-### aggregateType
+Idempotent consumers are therefore necessary.
 
-The business entity affected.
+Exactly-once execution of external side effects is not guaranteed.
 
-Example:
+Terminal failures also require operational handling.
 
-```
-USER
-WORKSPACE
-PROJECT
-```
+## Future Improvements
 
-
-### aggregateId
-
-Identifier of the affected entity.
-
-Example:
-
-```
-userId
-```
-
-
-### version
-
-Event schema version.
-
-Used for future backward compatibility.
-
-
-### source
-
-Service which generated the event.
-
-Example:
-
-```
-identity-service
-```
-
-
-### payload
-
-Business data required by consumers.
-
-
----
-
-# Transactional Outbox Pattern
-
-
-## Problem
-
-A normal approach:
-
-```
-Update Database
-
-       |
-       |
-       X
-
-Publish Kafka Event
-```
-
-
-Problem:
-
-If database update succeeds but Kafka publishing fails:
-
-```
-Database updated ✅
-
-Kafka event failed ❌
-```
-
-The system becomes inconsistent.
-
-
----
-
-# Solution
-
-Use an outbox table.
-
-
-The business operation and event creation happen inside the same database transaction.
-
-
-Example:
-
-```
-BEGIN TRANSACTION
-
-
-Create User
-
-       |
-
-Insert Event into outbox_events
-
-
-COMMIT
-```
-
-
-Now:
-
-```
-Database State
-        +
-Event Creation
-
-are guaranteed together.
-```
-
-
----
-
-# Outbox Table Flow
-
-
-Event lifecycle:
-
-
-```
-PENDING
-
-   |
-   |
-PROCESSING
-
-   |
-   |
-COMPLETED
-```
-
-
-Failure:
-
-```
-PROCESSING
-
-   |
-   |
-FAILED
-```
-
-
-The table stores:
-
-- Event data
-- Processing status
-- Retry count
-- Failure reason
-
-
----
-
-# Outbox Worker
-
-
-The outbox worker periodically checks pending events.
-
-
-Flow:
-
-
-```
-outbox_events table
-
-        |
-        |
-        v
-
-Find pending events
-
-        |
-        |
-        v
-
-Mark as processing
-
-        |
-        |
-        v
-
-Publish to Kafka
-
-        |
-        |
-        v
-
-Mark completed
-```
-
-
-Benefits:
-
-- Reliable publishing
-- No lost events
-- Database and events remain consistent
-
-
----
-
-# Current Implemented Flow
-
-## Password Reset Example
-
-
-Request:
-
-```
-POST /password-reset
-```
-
-
-Flow:
-
-
-```
-User requests password reset
-
-          |
-          v
-
-Generate reset token
-
-          |
-          v
-
-Store reset information
-
-          |
-          v
-
-Create outbox event
-
-
-PASSWORD_RESET_REQUESTED
-
-          |
-          v
-
-Outbox Worker picks event
-
-          |
-          v
-
-Kafka Producer publishes event
-
-          |
-          v
-
-identity.events topic
-
-          |
-          v
-
-Consumers receive event
-```
-
-
----
-
-# Kafka Reliability Configuration
-
-
-Current configuration:
-
-
-```
-Replication Factor: 3
-
-Minimum ISR: 2
-```
-
-
-Meaning:
-
-
-Every partition has three copies:
-
-```
-Partition Leader
-
-       |
-       + Replica
-
-       |
-       + Replica
-```
-
-
-For writes:
-
-At least two replicas must acknowledge.
-
-
-Example:
-
-
-```
-Broker 1  Leader     ✅
-
-Broker 2  Replica    ✅
-
-Broker 3  Replica    ❌
-
-
-Write accepted
-```
-
-
-This protects against single broker failures.
-
-
----
-
-# Kafka Cluster Verification
-
-
-Kafka metadata quorum verification:
-
-Command:
-
-```
-kafka-metadata-quorum.sh describe --status
-```
-
-
-Example output:
-
-```
-LeaderId: 1
-
-CurrentVoters:
-
-kafka-1
-kafka-2
-kafka-3
-```
-
-
-This confirms:
-
-- KRaft controller quorum
-- Leader election
-- Cluster metadata availability
-
-
----
-
-# Producer Architecture
-
-
-Identity service contains Kafka publisher.
-
-
-Flow:
-
-
-```
-Outbox Worker
-
-      |
-
-      v
-
-Kafka Publisher
-
-      |
-
-      v
-
-Kafka Producer
-
-      |
-
-      v
-
-identity.events
-```
-
-
-Producer configuration:
-
-```
-Broker List:
-
-kafka-1:9092
-kafka-2:9092
-kafka-3:9092
-```
-
-
-Using all brokers allows KafkaJS to discover partition leaders correctly.
-
-
----
-
-# Current Completed Features
-
-
-Completed:
-
-
-- [x] Kafka KRaft cluster
-- [x] Three broker setup
-- [x] Controller quorum
-- [x] Leader election
-- [x] Topic replication
-- [x] Kafka producer integration
-- [x] Shared event envelope contract
-- [x] Transactional outbox pattern
-- [x] Outbox worker
-- [x] Event publishing verification
-
-
----
-
-# Next Steps
-
-
-## Kafka Consumer Implementation
-
-
-Workspace service will consume:
-
-```
-identity.events
-```
-
-
-Example:
-
-
-```
-USER_REGISTERED
-
-        |
-        v
-
-Workspace Service
-
-        |
-        v
-
-Create Default Workspace
-```
-
-
----
-
-# Future Improvements
-
-
-## Consumer Idempotency
-
-Kafka provides at-least-once delivery.
-
-Meaning:
-
-The same event can arrive more than once.
-
-
-Solution:
-
-Create processed events tracking:
-
-
-```
-processed_events
-
-id
-event_id
-consumer_name
-processed_at
-```
-
-
-Before processing:
-
-```
-Check event_id exists
-
-        |
-
-Yes:
-Ignore event
-
-        |
-
-No:
-Process event
-```
-
-
----
-
-## Retry Mechanism
-
-Failed events should retry automatically.
-
-
-Example:
-
-
-```
-Attempt 1
-    |
-    |
-Failed
-
-Attempt 2
-    |
-    |
-Failed
-
-Attempt 3
-
-    |
-    |
-Move to DLQ
-```
-
-
----
-
-## Dead Letter Queue
-
-
-Events that cannot be processed are moved to:
-
-```
-identity.events.DLQ
-```
-
-
-Allows:
-
-- Debugging
-- Manual recovery
-- Failure analysis
-
-
----
-
-## Event Versioning
-
-
-Future event changes should not break existing consumers.
-
-
-Example:
-
-Version 1:
-
-```json
-{
- "email":"user@test.com"
-}
-```
-
-
-Version 2:
-
-```json
-{
- "email":"user@test.com",
- "phone":"+91xxxx"
-}
-```
-
-
-Consumers should support multiple versions.
-
-
----
-
-# Final Architecture
-
-
-```
-                    Identity Service
-
-                           |
-                           |
-                    Database Transaction
-
-                           |
-              +------------+------------+
-              |                         |
-              v                         v
-
-          Business DB             Outbox Table
-
-                                         |
-                                         |
-                                  Outbox Worker
-
-                                         |
-                                         |
-                                  Kafka Producer
-
-                                         |
-                                         |
-                                  Kafka Cluster
-
-                                         |
-                                         |
-                               Service Consumers
-
-                                         |
-                                         |
-                              Business Processing
-```
-
-
-This architecture provides:
-
-- Reliable event publishing
-- Loose coupling
-- Scalability
-- Fault tolerance
-- Production-like messaging infrastructure
+- Complete durable consumer retry and DLQ integration.
+- Align all published events with shared schemas and subscriber requirements.
+- Introduce automated user-projection synchronization.
+- Add replay and reconciliation mechanisms.
+- Monitor consumer lag and outbox backlog.
+- Define ordering requirements for state-changing events.
+
+## Related Documentation
+
+- [Transactional Outbox](outbox-pattern.md)
+- [Shared Contracts](shared-contracts.md)
+- [Notification Service](notification-service.md)
+- [Architecture Decision Records](../adrs/)

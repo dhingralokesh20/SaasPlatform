@@ -3,7 +3,7 @@ export interface EventEnvelope<T> {
   eventType: string;
   aggregateType: string;
   aggregateId: string | null;
-  version: number;
+  schemaVersion: number;
   publishedAt: string;
   payload: T;
   source: string;

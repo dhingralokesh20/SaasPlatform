@@ -1460,3 +1460,12 @@ Idempotent recovery
 ```
 
 over ad-hoc synchronization or service-to-service coupling.
+
+
+> **Status: Historical Design Proposal**
+>
+> This document records the original architectural exploration and may contain
+> proposed features that are not yet implemented.
+>
+> Refer to the current source code and Architecture Decision Records for
+> actual implementation details and known limitations.

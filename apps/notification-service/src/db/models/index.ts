@@ -1,7 +1,7 @@
 import { EmailLog } from "./email-log.model";
 import { EmailTemplate } from "./email-template.model";
 import { Email } from "./email.model";
-
+import { NotificationRetryJob } from "./notification-retry-job.model";
 
 Email.hasMany(EmailLog,{
   foreignKey:"emailId",
@@ -17,5 +17,6 @@ EmailLog.belongsTo(Email,{
 export {
   Email,
   EmailTemplate,
-  EmailLog
+  EmailLog,
+  NotificationRetryJob
 };

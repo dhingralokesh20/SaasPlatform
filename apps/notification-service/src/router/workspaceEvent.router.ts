@@ -1,14 +1,13 @@
 import { handleInvitationCreated } from "../handlers/workspace/invitation.handler";
-import { logger } from "../logger";
+import type { ValidatedEvent } from "@worksphere/shared-contracts";
+import { PermanentEventError } from "../consumers/eventMessage";
 
-export async function handleWorkspaceEvent(event: any) {
+export async function handleWorkspaceEvent(event: ValidatedEvent) {
   switch (event.eventType) {
     case "INVITATION_CREATED":
       await handleInvitationCreated(event);
       break;
     default:
-      logger.warn("Unhandled workspace event", {
-        eventType: event.eventType,
-      });
+      throw new PermanentEventError("unsupported_route");
   }
 }

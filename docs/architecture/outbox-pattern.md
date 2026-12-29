@@ -1,579 +1,159 @@
-# Outbox Pattern Architecture
+# Transactional Outbox
 
 ## Purpose
 
-The Outbox Pattern is used to reliably publish domain events without creating inconsistencies between database operations and event publishing.
+The transactional outbox addresses the consistency gap between PostgreSQL business transactions and Kafka event publication.
 
-The Identity Service uses the Outbox Pattern as the foundation for future event-driven architecture using Kafka.
+Without an outbox, a database operation may commit successfully while its associated event fails to publish.
 
-The goal is to ensure important business events are not lost even when external systems are unavailable.
+## Solution
 
----
+Persist business changes and event intent within the same database transaction.
 
-# Problem
+Publish committed events asynchronously through a background worker.
 
-A simple event publishing approach looks like:
+Both Identity and Workspace services implement this pattern.
 
-```text
-Update Database
+## Architecture
 
-        |
-        v
-
-Publish Event
+```mermaid
+flowchart TD
+    Operation[Business Operation] --> Transaction[PostgreSQL Transaction]
+    Transaction --> Data[(Business Records)]
+    Transaction --> Outbox[(Outbox Events)]
+    Outbox --> Claim[Claim Eligible Events]
+    Claim --> Commit[Commit Claim Transaction]
+    Commit --> Publish[Publish to Kafka]
+    Publish --> Outcome{Publication Outcome}
+    Outcome -->|Success| Complete[COMPLETED]
+    Outcome -->|Failure| Retry[FAILED]
+    Retry -->|Retry Due| Claim
+    Retry -->|Budget Exhausted| Terminal[Terminal Failure]
 ```
 
-This creates consistency issues.
+## Outbox Event Model
 
-Example:
+| Field | Purpose |
+|---|---|
+| id | Internal record identifier |
+| eventId | Stable published event identifier |
+| eventType | Business event classification |
+| aggregateType | Associated domain entity type |
+| aggregateId | Associated entity identifier |
+| payload | Event data |
+| status | Processing state |
+| retryCount | Unsuccessful or unresolved attempts |
+| nextRetryAt | Next eligible retry time |
+| processingStartedAt | Claim timestamp and fencing token |
+| lastError | Failure information |
+| processedAt | Successful completion timestamp |
 
-```text
-1. Password reset token is saved successfully
+## Event Lifecycle
 
-2. Event publishing fails
-
-3. Email service never receives the event
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> PROCESSING: Claim
+    PROCESSING --> COMPLETED: Publish acknowledged and recorded
+    PROCESSING --> FAILED: Publish failure or stale recovery
+    FAILED --> PROCESSING: Retry due
+    COMPLETED --> [*]
 ```
 
-Result:
+FAILED records with no nextRetryAt are not selected for further automatic processing.
 
-```text
-Database
+## Worker Execution
 
-  |
-  +---- Reset token exists
+Each outbox worker polls at five-second intervals.
 
+During a processing cycle:
 
-Event System
+1. Recover stale processing claims.
+2. Select up to 100 eligible events.
+3. Lock and claim selected records within a transaction.
+4. Commit the claim transaction.
+5. Renew individual claims before publication.
+6. Publish events to Kafka.
+7. Record completion or failure.
 
-  |
-  +---- Event missing
-```
+A local execution guard prevents overlapping polling cycles within the same worker process.
 
-The system reaches an inconsistent state.
+## Concurrent Claiming
 
----
+PostgreSQL row-level locking with FOR UPDATE SKIP LOCKED allows concurrent workers to select different records.
 
-# Solution
+Kafka publication is performed outside the claim transaction to avoid holding locks during network operations.
 
-The Outbox Pattern stores business changes and event records inside the same database transaction.
+## Retry Policy
 
-The database temporarily becomes the source of truth for events.
+Failed publication attempts use persistent exponential backoff.
 
-Flow:
+| Retry | Delay |
+|---|---|
+| 1 | 5 seconds |
+| 2 | 10 seconds |
+| 3 | 20 seconds |
+| 4 | 40 seconds |
+| 5 | 80 seconds |
 
-```text
-Request
+The policy permits one initial attempt and five retries.
 
-   |
-   v
+The sixth unsuccessful or unresolved attempt results in terminal failure.
 
-Identity Service
+Retry state is updated atomically in PostgreSQL.
 
-   |
-   |
-   +-------------------------+
-   |                         |
-   v                         v
+## Stale-Claim Recovery
 
-Users Table              Outbox Events Table
+PROCESSING events whose claims are older than 30 minutes are eligible for recovery.
 
-Reset Token              PASSWORD_RESET_REQUESTED
+Recovery returns abandoned events to the retry lifecycle rather than publishing them directly.
 
+Legacy records without processingStartedAt use updatedAt as a fallback.
 
-   |
-   v
+## Claim Fencing
 
-Commit Transaction
-```
+Claim timestamps are used to prevent stale workers from updating records owned by another worker.
 
-If any operation fails:
+Completion and failure updates require the expected claim token.
 
-```text
-Rollback Everything
-```
+Claim renewal occurs immediately before publishing an individual event.
 
-No partial state is stored.
+Fencing protects database state but cannot prevent all duplicate Kafka publications.
 
----
+## Failure Scenarios
 
-# Current Architecture
+### Worker Crash Before Publication
 
-```text
-Identity Service
+The claimed event remains PROCESSING until stale recovery schedules another attempt.
 
-        |
-        |
-        +----------------+
-        |                |
-        v                v
+### Kafka Publication Failure
 
- PostgreSQL        Outbox Events
+The event is marked FAILED and a retry timestamp is recorded.
 
- Users             Event Records
+### Kafka Accepts the Event but Database Completion Fails
 
- Sessions
- OTP
-```
+The event may remain PROCESSING and later be published again.
 
-The Outbox table is stored inside the Identity Service database.
+Consumers must handle the same eventId more than once.
 
----
+## Delivery Guarantees
 
-# Outbox Event Lifecycle
+The outbox provides atomic persistence of business changes and event intent.
 
-Every event follows a lifecycle.
+It supports retry-based, at-least-once publication semantics.
 
-## Initial State
+It does not guarantee exactly-once publication or eventual success after retry exhaustion.
 
-```text
-PENDING
-```
+## Operational Improvements
 
-## Processing
+- Monitor pending-event age and backlog size.
+- Alert on terminal failures.
+- Provide controlled replay and reconciliation.
+- Archive completed events.
+- Introduce retry jitter.
+- Consider CDC-based relay at higher event volumes.
 
-```text
-PENDING
+## References
 
-   |
-   v
-
-PROCESSING
-```
-
-## Successful Processing
-
-```text
-PROCESSING
-
-   |
-   v
-
-COMPLETED
-```
-
-## Failed Processing
-
-```text
-PROCESSING
-
-   |
-   v
-
-FAILED
-```
-
-Failed events maintain retry information for future processing.
-
----
-
-# Outbox Table
-
-## outbox_events
-
-Stores events waiting to be published.
-
-Fields:
-
-```text
-id
-
-eventType
-
-aggregateType
-
-aggregateId
-
-payload
-
-status
-
-retryCount
-
-lastError
-
-processedAt
-
-createdAt
-
-updatedAt
-```
-
----
-
-# Field Responsibility
-
-## id
-
-Unique identifier of the event.
-
----
-
-## eventType
-
-Defines what happened.
-
-Examples:
-
-```text
-PASSWORD_RESET_REQUESTED
-
-USER_REGISTERED
-
-WORKSPACE_CREATED
-```
-
----
-
-## aggregateType
-
-Defines the entity responsible for the event.
-
-Examples:
-
-```text
-USER
-
-WORKSPACE
-
-MEMBER
-```
-
----
-
-## aggregateId
-
-Identifier of the related entity.
-
-Examples:
-
-```text
-User ID
-
-Workspace ID
-```
-
----
-
-## payload
-
-Contains data required by consumers.
-
-Example:
-
-```json
-{
-  "email": "user@example.com",
-  "firstName": "John",
-  "resetUrl": "https://example.com/reset-password?token=abc"
-}
-```
-
----
-
-## status
-
-Tracks event processing state.
-
-Values:
-
-```text
-PENDING
-PROCESSING
-COMPLETED
-FAILED
-```
-
----
-
-## retryCount
-
-Tracks failed publishing attempts.
-
----
-
-## lastError
-
-Stores the last failure reason.
-
----
-
-## processedAt
-
-Stores successful processing timestamp.
-
----
-
-# Current Implementation
-
-```text
-OutboxRepository
-
-        |
-        v
-
-OutboxEventService
-
-        |
-        v
-
-outbox_events table
-```
-
----
-
-# OutboxRepository Responsibilities
-
-Handles database operations:
-
-- Create events
-- Fetch pending events
-- Update event status
-- Increment retry count
-- Store failure information
-
----
-
-# OutboxEventService Responsibilities
-
-Handles application-level operations:
-
-- Create events
-- Manage lifecycle
-- Update processing state
-- Prepare events for future worker processing
-
----
-
-# Current Usage
-
-## Forgot Password Flow
-
-Implemented event:
-
-```text
-PASSWORD_RESET_REQUESTED
-```
-
-Flow:
-
-```text
-User requests forgot password
-
-        |
-        v
-
-Generate Reset Token
-
-        |
-        v
-
-Database Transaction
-
-        |
-        +-------------------------+
-        |                         |
-        v                         v
-
-Users Table              Outbox Events Table
-
-Reset Token              PASSWORD_RESET_REQUESTED
-
-
-        |
-        v
-
-Commit Transaction
-```
-
-After commit:
-
-```text
-users
-
-- resetTokenHash
-- resetTokenExpiresAt
-
-
-outbox_events
-
-- eventType = PASSWORD_RESET_REQUESTED
-- status = PENDING
-```
-
----
-
-# Why Transaction Is Important
-
-Without transaction:
-
-```text
-Save Reset Token
-
-        |
-
-Create Event Failed
-```
-
-The system has incomplete state.
-
-With transaction:
-
-```text
-Save Reset Token
-
-        +
-
-Create Outbox Event
-
-        |
-
-Commit
-```
-
-Both operations succeed together.
-
----
-
-# Future Kafka Integration
-
-Future architecture:
-
-```text
-outbox_events
-
-        |
-        v
-
-Outbox Worker
-
-        |
-        v
-
-Kafka Producer
-
-        |
-        v
-
-Kafka Topic
-
-        |
-        v
-
-Consumer Services
-```
-
----
-
-# Outbox Worker Responsibilities
-
-The worker will:
-
-1. Fetch pending events
-
-2. Lock events for processing
-
-3. Publish events to Kafka
-
-4. Mark successful events as completed
-
-5. Retry failed events
-
----
-
-# Future Consumers
-
-## Email Service
-
-Consumes:
-
-```text
-PASSWORD_RESET_REQUESTED
-```
-
-Responsibilities:
-
-- Send password reset emails
-- Handle email templates
-
----
-
-## Notification Service
-
-Possible events:
-
-```text
-USER_REGISTERED
-
-WORKSPACE_CREATED
-
-MEMBER_INVITED
-```
-
-Responsibilities:
-
-- User notifications
-- Product alerts
-
----
-
-## Audit Service
-
-Possible events:
-
-```text
-USER_LOGIN
-
-PASSWORD_CHANGED
-
-ROLE_UPDATED
-```
-
-Responsibilities:
-
-- Maintain audit history
-- Track important actions
-
----
-
-# Design Decisions
-
-## Why Outbox Before Kafka?
-
-Kafka provides event transportation.
-
-Outbox provides reliability.
-
-Kafka alone does not solve:
-
-```text
-Database update succeeded
-
-but
-
-Event publishing failed
-```
-
-The Outbox Pattern solves this by storing events inside the same database transaction.
-
----
-
-# Current Status
-
-Completed:
-
-- Outbox database design
-- Outbox model
-- Outbox repository
-- Outbox service
-- Transaction support
-- Forgot password integration
-
-Pending:
-
-- Outbox worker
-- Kafka producer
-- Kafka topics
-- Consumer services
-- Retry strategy
-- Dead letter queue
+- [Event-Driven Architecture](event-driven-architecture.md)
+- [Architecture Decision Records](../adrs/)

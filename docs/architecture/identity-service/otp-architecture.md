@@ -1,581 +1,98 @@
 # OTP Architecture
 
-## Purpose
+## Overview
 
-The OTP service provides secure, time-limited verification for authentication and account recovery workflows.
+WorkSphere uses a hybrid OTP architecture combining temporary Redis verification state, persistent PostgreSQL lifecycle records and encrypted asynchronous notification delivery.
 
-It is designed to be reusable across multiple authentication flows while maintaining strong security guarantees.
+The currently integrated OTP use case is login MFA.
 
-OTP is implemented as an internal service capability and is not exposed as a standalone API.
+Other OTP types exist in the domain model but do not imply completed workflows.
 
----
+## Configuration
 
-# Supported Use Cases
+| Setting | Value |
+|---|---|
+| OTP length | 6 digits |
+| Validity period | 5 minutes |
+| Maximum verification attempts | 5 |
+| Resend cooldown | 30 seconds |
 
-## Current
+## Storage Responsibilities
 
-- Multi-Factor Authentication (MFA)
-- Password Reset
+| Component | Responsibility |
+|---|---|
+| Redis | Active OTP hashes, attempt counters and cooldown keys |
+| PostgreSQL | OTP lifecycle records and verification metadata |
+| Outbox | Encrypted OTP notification intent |
+| Kafka | Asynchronous event transport |
+| Notification database | Encrypted email payload |
 
-## Future
+## Generation Flow
 
-- Email Verification
-- Phone Verification
-- High-Risk Authentication
-- Device Verification
-
----
-
-# High Level Architecture
-
-```text
-Client
-   |
-   v
-
-Identity Service
-
-   |
-   +-----------------> Redis
-   |                   |
-   |                   +-- Active OTP
-   |                   +-- Cooldown
-   |                   +-- Attempts
-   |
-   v
-
-PostgreSQL
-
-OTP History
+```mermaid
+flowchart TD
+    Request --> RateLimit[Rate Limit Check]
+    RateLimit --> Generate[Generate OTP]
+    Generate --> Hash[Hash for Verification]
+    Generate --> Encrypt[Encrypt for Delivery]
+    Hash --> Transaction[PostgreSQL Transaction]
+    Encrypt --> Transaction
+    Transaction --> OTP[(PENDING OTP)]
+    Transaction --> Outbox[(Encrypted Event)]
+    OTP --> Redis[Activate Redis State]
+    Redis --> Active[Mark OTP ACTIVE]
 ```
 
----
+OTP generation creates a PENDING record and encrypted notification outbox event within one database transaction.
 
-# Design Decision
+Redis activation and database status updates occur after the transaction commits.
 
-## Why OTP Is Not Exposed As API
+## Lifecycle States
 
-OTP operations depend on the business flow that triggered them.
+- PENDING
+- ACTIVE
+- VERIFIED
+- FAILED
+- EXPIRED
+- REVOKED
+- LOCKED
 
-Example:
+## Verification
 
-```text
-Login Request
+Verification requires both active Redis state and an ACTIVE PostgreSQL OTP record.
 
-      |
-      v
+The submitted OTP is hashed and compared against the stored verification hash.
 
-Password Verification
+Failed attempts update the Redis attempt counter.
 
-      |
-      v
+Successful verification deletes temporary verification state and updates the durable lifecycle record.
 
-MFA Challenge Creation
+## Resend
 
-      |
-      v
+The resend flow checks cooldown state, revokes the previous active OTP, removes its Redis state and generates a replacement.
 
-Generate OTP
-```
+## Secure Delivery
 
-Exposing generic OTP APIs would allow OTP generation without validating the actual business context.
+OTP delivery uses an AES-256-GCM encrypted envelope.
 
-Therefore OTP is consumed internally:
+Notification Service persists the encrypted envelope and decrypts it in memory before email rendering.
 
-```text
-Authentication Flow
+The development environment still contains a plaintext OTP logging statement.
 
-        |
-        v
+## Current Limitations
 
-    OTP Service
+- OTP verification and consumption are not atomic.
+- Concurrent attempts can bypass intended single-use behavior.
+- Redis and PostgreSQL activation are not atomic.
+- Notification delivery may begin before OTP activation completes.
+- Resend operations require stronger concurrency controls.
+- Unkeyed OTP hashes require review against offline enumeration.
+- Encryption-key rotation supports only one configured key.
 
-        |
-        v
+## Related Documentation
 
- Redis + PostgreSQL
-```
-
----
-
-# OTP Service Responsibilities
-
-The OTP service is responsible for:
-
-- Generating OTP
-- Hashing OTP
-- Storing active OTP
-- Verifying OTP
-- Managing OTP expiry
-- Managing resend cooldown
-- Tracking verification attempts
-- Updating OTP lifecycle status
-
-The OTP service does not handle:
-
-- User authentication decisions
-- Authorization
-- Email delivery
-- Business workflow decisions
-
----
-
-# Storage Architecture
-
-```text
-                 OTP Service
-
-                      |
-          +-----------+-----------+
-          |                       |
-          v                       v
-
-        Redis               PostgreSQL
-
- Temporary Storage        Permanent Storage
-
- Active OTP               OTP History
-
- Cooldown                 Audit Records
-
- Attempts                 Lifecycle Tracking
-```
-
----
-
-# Why Redis?
-
-Redis is used for temporary OTP verification data.
-
-Responsibilities:
-
-- Store active OTP hash
-- Store cooldown information
-- Store verification attempts
-- Provide fast lookup
-- Handle automatic expiration
-
-
-Benefits:
-
-- Automatic expiry
-- No cleanup jobs
-- Low latency verification
-- Reduced database load
-
-
-Redis does not store permanent OTP records.
-
----
-
-# Why PostgreSQL?
-
-PostgreSQL stores OTP lifecycle and audit information.
-
-Purpose:
-
-- Track OTP history
-- Maintain verification records
-- Support debugging and auditing
-
-
-Stored information:
-
-- User ID
-- Email
-- OTP Type
-- OTP Hash
-- Status
-- Attempts
-- Expiry Time
-- Verified At
-- Metadata
-
----
-
-# OTP Lifecycle
-
-```text
-Generate OTP
-
-      |
-      v
-
-Hash OTP
-
-      |
-      v
-
-Create OTP History Record
-
-      |
-      v
-
-Store Active OTP In Redis
-
-      |
-      v
-
-Send OTP
-
-      |
-      v
-
-Wait For Verification
-
-      |
-      v
-
-Verify OTP
-
-      |
-      v
-
-Update OTP Status
-
-      |
-      v
-
-Delete Redis Entry
-```
-
----
-
-# OTP Generation Flow
-
-OTP generation is triggered by authentication workflows.
-
-Example:
-
-Login MFA:
-
-```text
-Login
-
- |
- v
-
-Password Verified
-
- |
- v
-
-Create MFA Challenge
-
- |
- v
-
-OTP Service.generateOtp()
-
- |
- v
-
-Generate Numeric OTP
-
- |
- v
-
-Hash OTP
-
- |
- +----------------+
- |                |
- v                v
-
-Redis          PostgreSQL
-
-Active OTP    OTP History
-
-```
-
----
-
-# OTP Storage Rules
-
-## Plain OTP
-
-Plain OTP is never stored.
-
-Example:
-
-```text
-123456
-```
-
-exists only temporarily during generation and delivery.
-
----
-
-## Stored OTP
-
-Only hashed OTP is stored.
-
-Flow:
-
-```text
-Plain OTP
-
-    |
-    v
-
-Hash Function
-
-    |
-    v
-
-OTP Hash
-```
-
----
-
-# OTP Verification Flow
-
-```text
-Verify OTP Request
-
-        |
-        v
-
-Read Active OTP From Redis
-
-        |
-        v
-
-Hash Provided OTP
-
-        |
-        v
-
-Compare Hash Values
-
-        |
-        +----------------+
-        |                |
-        v                v
-
-     Success          Failure
-
-
-        |                |
-
- Update OTP       Increase Attempts
- History
-
-
-        |
-        v
-
- Delete Redis OTP
-```
-
----
-
-# Failed Verification Handling
-
-Invalid OTP attempts are tracked separately.
-
-Redis key:
-
-```text
-{otp-key}:attempts
-```
-
-Every failed attempt:
-
-```text
-Increment Attempt Count
-```
-
-When maximum attempts are reached:
-
-```text
-OTP Status = LOCKED
-```
-
-Actions:
-
-- Remove OTP from Redis
-- Update database status
-- Reject further attempts
-
----
-
-# Resend OTP Flow
-
-```text
-Resend OTP Request
-
-        |
-        v
-
-Check Cooldown
-
-        |
-        v
-
-Find Existing Active OTP
-
-        |
-        v
-
-Revoke Previous OTP
-
-        |
-        v
-
-Generate New OTP
-```
-
-Previous OTP lifecycle:
-
-```text
-ACTIVE
-
-   |
-   v
-
-REVOKED
-```
-
----
-
-# Cooldown Handling
-
-Cooldown prevents repeated OTP generation.
-
-Redis key:
-
-```text
-otp-cooldown:{type}:{email}
-```
-
-Example:
-
-```text
-otp-cooldown:LOGIN_MFA:user@example.com
-```
-
-If cooldown exists:
-
-```text
-Reject Request
-
-Return Retry After Seconds
-```
-
----
-
-# OTP Types
-
-## Current
-
-```text
-LOGIN_MFA
-```
-
-## Future
-
-```text
-EMAIL_VERIFICATION
-
-PASSWORD_RESET
-
-PHONE_VERIFICATION
-
-TRANSACTION_APPROVAL
-```
-
----
-
-# Security Features
-
-Implemented:
-
-- OTP hashing
-- No plaintext OTP storage
-- Redis temporary storage
-- Time-based expiration
-- Maximum verification attempts
-- OTP cooldown
-- Lifecycle tracking
-- Audit history
-
----
-
-# Current Integrations
-
-## Login MFA
-
-```text
-Login
-
- |
- v
-
-Password Verified
-
- |
- v
-
-Create MFA Challenge
-
- |
- v
-
-Generate OTP
-
- |
- v
-
-Verify OTP
-
- |
- v
-
-Create Session
-
- |
- v
-
-Authenticated
-```
-
----
-
-## Password Reset
-
-```text
-Forgot Password
-
- |
- v
-
-Generate Reset Flow
-
- |
- v
-
-Future Email Service
-
- |
- v
-
-Verify Identity
-
- |
- v
-
-Reset Password
-```
-
----
-
-# Future Improvements
-
-- Authenticator Applications
-- Backup Codes
-- SMS Support
-- Push Notifications
-- Kafka Email Events
-- Notification Service Integration
-- Configurable OTP Policies
+- [Authentication Architecture](authentication.md)
+- [Rate Limiting](../rate-limiting.md)
+- [Transactional Outbox](../outbox-pattern.md)
+- [Shared Contracts](../shared-contracts.md)
+- [Architecture Decision Records](../../adrs/)

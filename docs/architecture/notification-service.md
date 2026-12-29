@@ -2,420 +2,129 @@
 
 ## Overview
 
-The Notification Service is a dedicated microservice responsible for handling asynchronous notifications across the platform.
+Notification Service owns asynchronous notification processing and email delivery.
 
-Currently, it consumes events from Kafka and handles email-based notifications.
+It consumes supported domain events from Kafka without needing direct access to Identity or Workspace databases.
 
-The service is intentionally separated from the Identity Service so that business flows (authentication) and side effects (sending notifications) remain independent.
+## Responsibilities
 
----
+- Subscribe to domain event topics.
+- Validate incoming events.
+- Route events to domain-specific handlers.
+- Create persistent email delivery records.
+- Prevent duplicate email records.
+- Render email templates.
+- Deliver emails through an SMTP provider.
+- Record delivery outcomes.
 
-# Architecture
+Notification Service does not own user authentication, organization membership or OTP verification.
 
-```
-                    Identity Service
+## Architecture
 
-                          |
-                          |
-              PASSWORD_RESET_REQUESTED Event
-
-                          |
-                          |
-                    Outbox Pattern
-
-                          |
-                          |
-                    Kafka Producer
-
-                          |
-                          |
-                 Topic: identity.events
-
-                          |
-                          |
-              Notification Service Consumer
-
-                          |
-                          |
-                  Event Handler Layer
-
-                          |
-                          |
-                    Email Service
-
-                          |
-                          |
-                  Email Provider
+```mermaid
+flowchart TD
+    Kafka --> Consumer[Kafka Consumers]
+    Consumer --> Validation[Event Validation]
+    Validation --> Router[Event Router]
+    Router --> Handler[Event Handler]
+    Handler --> Service[Email Service]
+    Service --> DB[(Notification PostgreSQL)]
+    DB --> Worker[Email Worker]
+    Worker --> Renderer[Template Renderer]
+    Renderer --> Provider[SMTP Provider]
 ```
 
----
+## Supported Notifications
 
-# Responsibilities
+| Event | Notification |
+|---|---|
+| OTP_REQUESTED | OTP email |
+| PASSWORD_RESET_REQUESTED | Password reset email |
+| INVITATION_CREATED | Organization invitation email |
 
-## Notification Service owns:
+The invitation notification handler exists on dev; the complete invitation workflow is independently under development.
 
-- Consuming domain events
-- Routing events to handlers
-- Sending notifications
-- Managing notification providers
-- Future notification tracking
+## Consumer Groups
 
----
+Notification Service uses separate consumer groups for Identity and Workspace events.
 
-## Notification Service does NOT own:
+| Source Topic | Consumer Group |
+|---|---|
+| identity.events | notification-identity-service |
+| workspace.events | notification-workspace-service |
 
-- User authentication logic
-- Password reset token generation
-- User database access
-- Identity workflows
+Consumer startup uses retry delays of 1, 2, 5, 10 and 30 seconds.
 
-Those responsibilities belong to Identity Service.
+## Persistent Email Queue
 
----
+Kafka events are converted into email records before delivery.
 
-# Current Folder Structure
+The email queue stores:
 
-```
-notification-service
+- Originating event identifier.
+- Recipient.
+- Email type.
+- Template identifier.
+- Template payload.
+- Processing status.
+- Delivery metadata.
+- Failure information.
 
-src
-├── config
-│
-├── constants
-│
-├── consumers
-│
-├── emails
-│
-├── errors
-│
-├── kafka
-│
-├── logger
-│
-├── middleware
-│
-├── utils
-│
-├── app.ts
-│
-└── server.ts
-```
+This separates Kafka consumption from external provider latency.
 
----
+## Idempotency
 
-# Kafka Integration
+The email table enforces uniqueness on eventId.
 
-## Kafka Client
+Repeated events return the existing email record.
 
-The service connects to the Kafka cluster using:
+Concurrent insertion conflicts involving eventId are handled by retrieving the record created by the successful operation.
 
-```
-kafka-1:9092
-kafka-2:9092
-kafka-3:9092
-```
+This provides idempotent email creation, not exactly-once email delivery.
 
-Client ID:
-
-```
-notification-service
-```
-
----
+## Email Delivery Worker
 
-# Consumer
+The background worker polls pending records every five seconds with a batch size of ten.
 
-Consumer group:
+It renders email templates and invokes the SMTP provider.
 
-```
-notification-service-group
-```
+Processing outcomes are recorded using email status fields.
 
-Topic:
+## OTP Protection
 
-```
-identity.events
-```
+OTP emails are persisted with encrypted delivery envelopes.
 
-Current subscription:
+The worker decrypts OTPs in memory immediately before rendering.
 
-```
-identity.events
-```
+Decrypted OTPs are not written back to email records.
 
-The consumer receives events published by Identity Service.
+## Retry and DLQ Status
 
----
+The repository contains components for consumer retries, failure classification, durable retry jobs and dead-letter publication.
 
-# Supported Events
+These are not yet fully integrated into the active notification-processing pipeline.
 
-## PASSWORD_RESET_REQUESTED
+## Current Limitations
 
-Triggered when a user requests a password reset.
+- Concurrent email workers do not yet have atomic claim protection.
+- Failed email delivery does not have complete automatic retry handling.
+- Abandoned processing records require recovery mechanisms.
+- Exactly-once external email delivery is not guaranteed.
+- Consumer retry and DLQ integration remains incomplete.
+- Unsupported workspace lifecycle events require routing and contract alignment.
 
-Event flow:
+## Future Improvements
 
-```
-User
- |
- |
-Forgot Password API
- |
- |
-Identity Service
- |
- |
-Create Reset Token
- |
- |
-Create Outbox Event
- |
- |
-Kafka
- |
- |
-Notification Service
-```
+- Atomic email claiming.
+- Worker leases and stale-claim recovery.
+- Durable email delivery retries.
+- Provider-side idempotency where available.
+- Notification preferences.
+- Additional delivery channels.
+- Delivery and backlog metrics.
 
-Example payload:
+## Related Documentation
 
-```json
-{
-  "eventType": "PASSWORD_RESET_REQUESTED",
-  "aggregateType": "USER",
-  "aggregateId": "user-id",
-  "payload": {
-    "email": "user@example.com",
-    "resetUrl": "http://localhost/reset-password?token=xyz"
-  }
-}
-```
-
----
-
-# Logger
-
-The service uses a wrapper around Pino logger.
-
-Usage:
-
-```ts
-logger.info(
-  "Kafka consumer connected",
-  {
-    topic: "identity.events"
-  }
-);
-```
-
-Example:
-
-```ts
-logger.error(
-  "Failed to process email",
-  {
-    error
-  }
-);
-```
-
----
-
-# Event Processing Flow
-
-Current:
-
-```
-Kafka Consumer
-
-      |
-      |
-
-Parse Event
-
-      |
-      |
-
-Check Event Type
-
-      |
-      |
-
-Execute Handler
-```
-
----
-
-# Planned Improvement
-
-Move from switch-based handling:
-
-```
-consumer
-
-   |
-   |
-switch(eventType)
-
-```
-
-to handler based routing:
-
-```
-Kafka Consumer
-
-        |
-        |
-
-Event Router
-
-        |
-        |
-
-----------------------------
-
-|                          |
-
-PasswordResetHandler    UserCreatedHandler
-
-```
-
-This allows adding future events without modifying consumer logic.
-
----
-
-# Email Service
-
-## Planned Structure
-
-```
-emails
-
-├── email.service.ts
-
-└── providers
-
-    └── smtp.provider.ts
-
-```
-
-Responsibilities:
-
-## Email Service
-
-- Email templates
-- Email orchestration
-- Provider abstraction
-
-
-## Provider
-
-Handles actual delivery.
-
-Possible providers:
-
-- SMTP
-- AWS SES
-- SendGrid
-- Resend
-- Mailgun
-
----
-
-# Future Events
-
-Possible events:
-
-```
-WELCOME_EMAIL_REQUESTED
-
-PASSWORD_RESET_REQUESTED
-
-PASSWORD_CHANGED
-
-OTP_REQUESTED
-
-MFA_ENABLED
-
-LOGIN_ALERT
-```
-
----
-
-# Docker
-
-Notification service runs as part of the docker compose stack.
-
-Service:
-
-```
-notification-service
-```
-
-Dependencies:
-
-```
-Kafka
-```
-
----
-
-# Current Status
-
-Completed:
-
-✅ Docker setup  
-✅ Service bootstrap  
-✅ Logger setup  
-✅ Kafka connection  
-✅ Kafka consumer  
-✅ Identity event consumption  
-✅ PASSWORD_RESET_REQUESTED flow  
-
----
-
-# Next Steps
-
-1. Add event handler layer
-2. Add Email Service abstraction
-3. Integrate email provider
-4. Add notification failure handling
-5. Add notification persistence (optional)
-6. Add retry/DLQ handling
-
----
-
-# Final Architecture Goal
-
-```
-                 Identity Service
-
-                        |
-                        |
-                 Domain Events
-
-                        |
-                        |
-                      Kafka
-
-                        |
-                        |
-
-          ----------------------------
-
-          Notification Service
-
-          ----------------------------
-
-             |
-             |
-        Email Service
-
-             |
-             |
-       External Provider
-
-```
-
-The Notification Service remains independent and can evolve without affecting authentication workflows.
+- [Notification Technical Flow](notification-service-technical-flow.md)
+- [Event-Driven Architecture](event-driven-architecture.md)
+- [Shared Contracts](shared-contracts.md)

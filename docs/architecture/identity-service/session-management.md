@@ -1,67 +1,82 @@
 # Session Management
 
-## Purpose
+## Overview
 
-Sessions provide server-side control over authenticated users.
+WorkSphere maintains server-side session records in PostgreSQL to support session revocation, refresh-token rotation and multiple authenticated devices.
 
-Unlike purely stateless JWT authentication, WorkSphere maintains active session records that can be revoked at any time.
+## Session Model
 
----
+Each session contains:
 
-# Session Lifecycle
+- Session ID.
+- User ID.
+- Refresh-token hash.
+- Expiration timestamp.
+- Last-used timestamp.
+- User-agent field.
+- IP-address field.
+- Revocation status and timestamp.
 
-```text
-Login
-   │
-Create Session
-   │
-Issue Tokens
-   │
-Authenticated Requests
-   │
-Refresh Rotation
-   │
-Logout / Expire
+The user-agent and IP-address fields exist in the model but are not currently populated during standard session creation.
+
+## Authentication Tokens
+
+Access tokens contain the user identifier, email and session identifier.
+
+Refresh tokens contain the user and session identifiers.
+
+The current JWT utility configures:
+
+- Access-token expiry: 15 minutes.
+- Refresh-token expiry: 7 days.
+
+Database-session and cookie lifetimes are configured separately.
+
+Remember-me behavior requires further alignment across these expiration mechanisms.
+
+## Session Lifecycle
+
+```mermaid
+flowchart TD
+    Login --> Session[Create Session]
+    Session --> Tokens[Issue Tokens]
+    Tokens --> Requests[Authenticated Requests]
+    Requests --> Refresh[Refresh Rotation]
+    Refresh --> Requests
+    Requests --> Logout[Revoke Session]
+    Session --> Expiry[Session Expires]
+    Logout --> Cleanup[Scheduled Cleanup]
+    Expiry --> Cleanup
 ```
 
----
+## Validation
 
-# Session Information
+SessionMiddleware validates the access token and checks that the referenced session is active and unexpired.
 
-Each session stores:
+AuthMiddleware performs JWT validation without querying the session table.
 
-- User
-- Refresh Token Hash
-- Expiration
-- Last Used Time
-- Revocation Status
+Consequently, session revocation is not immediately enforced on every JWT-protected route.
 
----
+## Revocation
 
-# Why Sessions?
+Supported operations include:
 
-Benefits include:
+- Logout from the current session.
+- Logout from all active sessions.
+- Session revocation following refresh-token hash mismatch.
+- Session revocation during password reset.
 
-- Logout support
-- Refresh token rotation
-- Session revocation
-- Multi-device support
-- Auditability
+## Cleanup
 
----
+Session cleanup removes expired sessions.
 
-# Source of Truth
+Revoked sessions are eligible for deletion after the configured 30-day retention period.
 
-The session table is the source of truth.
+## Current Limitations
 
-JWTs alone are never trusted.
+- Immediate revocation is not consistently applied across all protected routes.
+- Remember-me expiration settings require alignment.
+- Device metadata is not currently populated.
+- Session creation and related authentication challenges require stronger cross-store failure handling.
 
----
-
-# Future Enhancements
-
-- Device tracking
-- Session analytics
-- Concurrent session limits
-- Global logout
-- Policy versioning
+See the relevant [ADRs](../../adrs/) for architectural decisions and trade-offs.

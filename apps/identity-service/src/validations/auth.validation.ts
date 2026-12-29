@@ -24,7 +24,7 @@ export const validateResetPasswordSchema = z.object({
 })
 
 export const resetPasswordSchema = z.object({
-  password: z.string(),
+  password: passwordSchema,
   token: z.string()
 })
 

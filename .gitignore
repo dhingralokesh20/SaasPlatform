@@ -23,3 +23,7 @@ temp
 postgres_data
 
 *.tsbuildinfo
+
+# Database dumps
+*backup*.sql
+*.dump

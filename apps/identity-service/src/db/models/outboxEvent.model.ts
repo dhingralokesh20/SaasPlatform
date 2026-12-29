@@ -32,6 +32,10 @@ export class OutboxEvent extends Model<
 
   declare processedAt: Date | null;
 
+  declare nextRetryAt: CreationOptional<Date | null>;
+
+  declare processingStartedAt: CreationOptional<Date | null>;
+
   declare version: CreationOptional<number>;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -90,6 +94,16 @@ OutboxEvent.init(
     },
 
     processedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
+    nextRetryAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
+    processingStartedAt: {
       type: DataTypes.DATE,
       allowNull: true,
     },

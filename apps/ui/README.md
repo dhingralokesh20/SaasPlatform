@@ -1,59 +1,79 @@
-# Ui
+# WorkSphere UI
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.8.
+The Angular frontend for WorkSphere.
 
-## Development server
+## Technology Stack
 
-To start a local development server, run:
+- Angular 21
+- TypeScript
+- Angular Material
+- Tailwind CSS
+- RxJS
+- Vitest
 
-```bash
-ng serve
-```
+## Current Features
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+- Registration and login interfaces.
+- Multi-factor authentication.
+- Password recovery.
+- Cookie-based authentication.
+- Authentication state initialization.
+- Route guards.
+- Automatic token-refresh handling.
+- Workspace application shell.
 
-## Code scaffolding
+## Development
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
-```
-
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
-
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
+Run from the repository root:
 
 ```bash
-ng build
+npm install
+
+npm run dev -w @apps/ui
 ```
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+The development server is available at:
 
-## Running unit tests
+```text
+http://localhost:4200
+```
 
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
+Backend services must be running for authentication and API-dependent functionality.
+
+The current API base URL is configured in `src/environments/environment.ts`.
+
+## Build
 
 ```bash
-ng test
+npm run build -w @apps/ui
 ```
 
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
+## Testing
 
 ```bash
-ng e2e
+npm test -w @apps/ui
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+## Application Structure
 
-## Additional Resources
+```text
+src/app/
+├── api/
+├── constants/
+├── guards/
+├── interceptor/
+├── intializer/
+├── interfaces/
+├── layout/
+├── pages/
+├── service/
+└── state/
+```
 
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+## Documentation
+
+- [Frontend Architecture](../../docs/architecture/frontend-arhcitecture.md)
+- [System Architecture](../../docs/architecture/architecture-overview.md)
+- [Development Setup](../../docs/architecture/development-setup.md)
+
+The frontend is part of an actively developed engineering project. Some workspace-facing routes are initial interfaces rather than complete business workflows.

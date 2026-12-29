@@ -1,6 +1,7 @@
 import {
   AggregateTypes,
   EventTypes,
+  OtpRequestedPayload,
 } from "@worksphere/shared-contracts";
 import { OtpStatus, OtpType, OTP_CONFIG } from "../constants/otpConstants";
 import { RATE_LIMITS } from "../constants/rateLimitContants";
@@ -16,9 +17,11 @@ import {
 import { redis } from "../redis";
 import { otpRepository } from "../repositories/otp.repository";
 import { generateNumericOtp, hashOtp, safeCompare } from "../utils/otp.util";
+import { encryptOtp } from "../utils/otp-encryption.util";
 import { otpCooldownKey, OtpKey, rateLimitKey } from "../utils/redisKeys";
 import { rateLimitService } from "./rateLimit.service";
 import { outboxEventService } from "./outboxEvent.service";
+import { envConfig } from "../config/env.config";
 
 interface GenerateOtpParams {
   email: string;
@@ -67,9 +70,14 @@ export class OtpService {
     }
 
     const plainOtp = generateNumericOtp(OTP_CONFIG.LENGTH);
-    console.log(plainOtp);
+
+    if (envConfig.NODE_ENV === "development") {
+      console.log("[OTP DEV]", plainOtp);
+    }
     // Store only hashed OTP, never plaintext OTP
     const otpHash = hashOtp(plainOtp);
+    // The outbox persists event payloads, so it only ever receives ciphertext.
+    const encryptedOtp = encryptOtp(plainOtp);
 
     const expiresAt = new Date(Date.now() + OTP_CONFIG.EXPIRY_SECONDS * 1000);
 
@@ -92,9 +100,9 @@ export class OtpService {
           aggregateId: otp.id,
           payload: {
             email: params.email,
-            otp: plainOtp,
+            encryptedOtp,
             year: String(new Date().getFullYear()),
-          },
+          } satisfies OtpRequestedPayload,
         },
         {
           transaction: t,

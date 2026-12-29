@@ -1,8 +1,9 @@
 import { handleOtpRequested } from "../handlers/identity/otp.handler";
 import { handlePasswordResetRequested } from "../handlers/identity/passwordReset.handler";
-import { logger } from "../logger";
+import type { ValidatedEvent } from "@worksphere/shared-contracts";
+import { PermanentEventError } from "../consumers/eventMessage";
 
-export async function handleIdentityEvent(event: any) {
+export async function handleIdentityEvent(event: ValidatedEvent) {
   switch (event.eventType) {
     case "PASSWORD_RESET_REQUESTED":
       await handlePasswordResetRequested(event);
@@ -11,8 +12,6 @@ export async function handleIdentityEvent(event: any) {
       await handleOtpRequested(event);
       break;
     default:
-      logger.warn("Unhandled identity event", {
-        eventType: event.eventType,
-      });
+      throw new PermanentEventError("unsupported_route");
   }
 }

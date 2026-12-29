@@ -1,217 +1,99 @@
-a# Worksphere - System Overview
+# WorkSphere — System Overview
 
 ## Purpose
 
-Worksphere is a multi-tenant SaaS platform designed to help organizations collaborate, communicate, and manage their operations through modular services.
+WorkSphere is a multi-tenant SaaS platform under active development.
 
-The platform is being built as a learning and engineering project focused on scalability, maintainability, distributed systems, and modern SaaS architecture.
+The project explores the engineering challenges involved in building a reliable, modular platform where users can participate in multiple organizations.
 
----
+Its primary focus is backend engineering, distributed systems, authentication and system reliability.
 
-# Current Architecture
+## Current Capabilities
 
-```text
-+----------------+
-| Angular Client |
-+----------------+
-         |
-         v
-+------------------+
-| Identity Service |
-+------------------+
-         |
-         +-------> PostgreSQL
-         |
-         +-------> Redis
-```
+### Identity and Authentication
 
-## Angular Client
+- User registration and login.
+- Multi-factor authentication.
+- Session management.
+- Refresh-token rotation.
+- Password recovery.
+- OTP generation and verification.
+- Rate limiting.
 
-Responsibilities:
+### Organization Management
 
-* User authentication
-* Session management
-* Organization onboarding
-* Future collaboration features
+- Organization and membership data models.
+- Organization listing, updates and deactivation.
+- Organization creation (currently failing because the initial membership is missing its email, tracked as WS-017).
+- Local user projections.
+- Initial organization invitation creation workflow.
 
-Technology:
+Organization permissions, automated user synchronization and the complete invitation lifecycle remain under development.
 
-* Angular
-* TypeScript
-* Tailwind CSS
+### Notifications
 
----
+- Kafka-based event consumption.
+- Shared event validation.
+- Idempotent email queue creation.
+- OTP and password-reset emails.
+- Invitation email handling.
+- Background email processing.
 
-## Identity Service
+### Platform Foundation
 
-Responsibilities:
+- Independently structured backend services.
+- PostgreSQL-backed persistence.
+- Redis-backed temporary state.
+- Transactional event publishing.
+- Persistent producer retries and failure recovery.
+- Angular frontend.
+- Docker-based local infrastructure.
 
-* User registration
-* Login
-* Logout
-* Token generation
-* Session validation
-* Password management
-* Authentication workflows
+## Technology Stack
 
-Technology:
+| Layer | Technologies |
+|---|---|
+| Frontend | Angular, TypeScript, Angular Material, Tailwind CSS, RxJS |
+| Backend | Node.js, TypeScript, Express, Sequelize |
+| Data storage | PostgreSQL, Redis |
+| Messaging | Apache Kafka |
+| Infrastructure | Docker Compose, Nginx |
+| Monorepo | npm workspaces, Turborepo |
+| Validation | Zod |
+| Testing | Vitest |
 
-* Node.js
-* TypeScript
-* Express
+## Design Principles
 
----
+- Explicit ownership of service data.
+- Reliable asynchronous communication.
+- Concurrency-aware database operations.
+- Security-conscious handling of authentication information.
+- Clear documentation of architectural trade-offs.
+- Maintainability over premature optimization.
 
-## PostgreSQL
+## Current Limitations
 
-Responsibilities:
+WorkSphere is a personal engineering project, not a production-deployed SaaS product.
 
-* User data
-* Organization data
-* Membership data
-* Persistent application data
+Several workflows and reliability mechanisms remain incomplete, including:
 
----
+- Complete invitation acceptance and revocation.
+- Fine-grained organization authorization.
+- Automated user projection synchronization.
+- End-to-end consumer retry and dead-letter processing.
+- Production-grade observability.
 
-## Redis
+## Future Direction
 
-Responsibilities:
+- Organization collaboration features.
+- Role-based access control.
+- Real-time communication.
+- File management.
+- Notification preferences.
+- Operational monitoring and recovery tooling.
 
-* Session storage
-* Token validation
-* Temporary data
-* Cache layer
+## Further Reading
 
----
-
-# Planned Architecture
-
-As the platform grows, functionality will be split into independent services.
-
-```text
-                           +----------------+
-                           | Angular Client |
-                           +----------------+
-                                    |
-                                    v
-                          +------------------+
-                          | Identity Service |
-                          +------------------+
-                                    |
-                                    v
-                               Kafka Bus
-                                    |
-          ------------------------------------------------
-          |                      |                      |
-          v                      v                      v
-
-+----------------+    +----------------+    +----------------+
-| Workspace      |    | Chat Service   |    | Notification   |
-| Service        |    |                |    | Service        |
-+----------------+    +----------------+    +----------------+
-
-          |                      |                      |
-          v                      v                      v
-
-     PostgreSQL            PostgreSQL            PostgreSQL
-```
-
----
-
-# Service Responsibilities
-
-## Identity Service
-
-Owns:
-
-* Authentication
-* Authorization
-* Sessions
-* User identities
-
----
-
-## Workspace Service
-
-Owns:
-
-* Organizations
-* Memberships
-* Roles
-* Permissions
-* Invitations
-
----
-
-## Chat Service
-
-Owns:
-
-* Conversations
-* Messages
-* Real-time communication
-
----
-
-## Notification Service
-
-Owns:
-
-* Email notifications
-* In-app notifications
-* Event notifications
-
----
-
-# Communication Strategy
-
-## Initial Phase
-
-Services may communicate directly when complexity is low.
-
-## Growth Phase
-
-Services communicate using Kafka events.
-
-Examples:
-
-* UserCreated
-* OrganizationCreated
-* UserInvited
-* UserJoinedOrganization
-
-Benefits:
-
-* Loose coupling
-* Better scalability
-* Independent deployments
-* Improved fault isolation
-
----
-
-# Design Principles
-
-1. Clear ownership of data.
-2. Service boundaries based on business capabilities.
-3. Event-driven communication where appropriate.
-4. Stateless services whenever possible.
-5. Horizontal scalability.
-6. Security-first authentication design.
-7. Maintainability over premature optimization.
-
----
-
-# Current Focus
-
-Phase 1:
-
-* Authentication
-* Frontend foundation
-* Organization management
-
-Future phases:
-
-* Chat
-* Notifications
-* Event-driven orchestration
-* Real-time collaboration
+- [Architecture Overview](architecture-overview.md)
+- [Architecture Decision Records](../adrs/)
+- [Development Setup](development-setup.md)

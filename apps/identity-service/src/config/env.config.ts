@@ -22,10 +22,10 @@ const envSchema = z.object({
   ACCESS_TOKEN_EXPIRY: z.coerce.number(),
   REFRESH_TOKEN_EXPIRY: z.coerce.number(),
   REFRESH_TOKEN_EXPIRY_REMEMBER_ME: z.coerce.number(),
+  OTP_DELIVERY_ENCRYPTION_KEY: z.string().min(1),
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
-
 if (!parsedEnv.success) {
   console.error(
     "Invalid environment variables:",

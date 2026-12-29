@@ -1,5 +1,8 @@
 require("dotenv").config({
-  path: ".env.migration",
+  path: process.env.NODE_ENV === "test"
+    ? ".env.integration"
+    : ".env.migration",
+  override: true,
 });
 
 module.exports = {
@@ -10,6 +13,7 @@ module.exports = {
     host: process.env.DB_HOST,
     port: Number(process.env.DB_PORT),
     dialect: "postgres",
+    logging: console.log
   },
 
   test: {

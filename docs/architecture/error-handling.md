@@ -1,159 +1,66 @@
-# Error Handling Architecture
+# Error Handling
 
-## Purpose
+## Overview
 
-WorkSphere uses a centralized error handling approach to provide consistent error responses across all backend services.
+WorkSphere uses application-specific errors and centralized Express error middleware to separate business failures from unexpected internal errors.
 
-The goal is to:
+## HTTP Error Flow
 
-- Provide predictable API behavior
-- Simplify debugging
-- Separate internal errors from client-facing messages
-- Maintain consistent frontend handling
-
----
-
-# Error Flow
-
-```text
-Request
-   |
-   v
-Controller
-   |
-   v
-Service
-   |
-   v
-Application Error
-   |
-   v
-Global Error Handler
-   |
-   v
-API Response
+```mermaid
+flowchart TD
+    Request --> Controller
+    Controller --> Service
+    Service --> Error[Application or System Error]
+    Error --> Middleware[Error Middleware]
+    Middleware --> Response[Structured HTTP Response]
 ```
 
----
+## Application Errors
 
-# Application Errors
+Expected failures are represented using AppError and service-specific error configurations.
 
-Business-related failures use a centralized application error model.
+Examples include:
 
-Examples:
+- Invalid credentials.
+- Expired OTP.
+- Unauthorized requests.
+- Validation failures.
+- Resource not found.
 
-- Invalid credentials
-- User already exists
-- OTP expired
-- Session revoked
-- Resource not found
+Application errors provide an HTTP status, error code, message and optional contextual data.
 
----
+## Unexpected Errors
 
-# Error Response Format
+Unhandled internal errors produce a generic HTTP 500 response.
 
-All errors follow a standard structure.
+The Identity Service includes stack information and selected error-cause details in non-production environments.
 
-```json
-{
-  "success": false,
-  "message": "Invalid OTP. Please try again.",
-  "code": "INVALID_OTP"
-}
-```
+Production responses omit these development-only details.
 
----
+## Event Processing Errors
 
-# Error Categories
+Notification Service uses a separate failure classification for Kafka processing.
 
-## Validation Errors
+PermanentEventError represents errors such as malformed messages, invalid event schemas and unsupported routes.
 
-Generated when input is invalid.
+Other failures are treated as potentially transient.
 
-Examples:
+The active Kafka adapter logs and propagates failures.
 
-- Missing required fields
-- Invalid email format
-- Invalid password format
+Retry-aware processing and dead-letter components are not yet fully integrated.
 
----
+## Design Guidelines
 
-## Authentication Errors
+- Do not expose secrets through error responses.
+- Keep machine-readable error codes stable.
+- Avoid leaking credentials or sensitive payloads in logs.
+- Distinguish validation failures from internal infrastructure failures.
+- Preserve relevant transaction and failure context.
 
-Examples:
+## Future Improvements
 
-- Invalid credentials
-- Expired session
-- Invalid refresh token
-
----
-
-## Authorization Errors
-
-Examples:
-
-- Insufficient permissions
-- Restricted resource access
-
----
-
-## System Errors
-
-Examples:
-
-- Database unavailable
-- External service failure
-
-Internal details are logged but not exposed to clients.
-
----
-
-# Error Codes
-
-Error codes are stable identifiers used by clients.
-
-Example:
-
-```
-INVALID_OTP
-OTP_EXPIRED
-SESSION_REVOKED
-USER_NOT_FOUND
-```
-
-Frontend logic should depend on error codes rather than messages.
-
----
-
-# Logging Strategy
-
-Errors are separated into:
-
-## Client Errors
-
-Expected failures:
-
-- Invalid input
-- Wrong credentials
-- Expired OTP
-
----
-
-## Server Errors
-
-Unexpected failures:
-
-- Database errors
-- Infrastructure failures
-- Application bugs
-
----
-
-# Future Improvements
-
-Planned:
-
-- Centralized logging service
-- Error tracking
-- Distributed tracing
-- Alerting system
+- Cross-service correlation identifiers.
+- Structured error observability.
+- Consistent logging redaction.
+- Error metrics and alerting.
+- Unified error contracts where appropriate.

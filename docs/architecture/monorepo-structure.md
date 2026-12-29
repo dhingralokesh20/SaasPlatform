@@ -1,257 +1,81 @@
-# Why Turbo?
-
-Worksphere uses Turbo as the build orchestration tool for the monorepo.
-
-The project consists of multiple applications and shared packages that will continue to grow over time. As the number of services increases, managing builds, tests, and development workflows manually becomes increasingly difficult.
-
-Turbo provides a structured way to orchestrate tasks across the repository.
-
-## Goals
-
-The primary goals behind choosing Turbo are:
-
-* Faster development workflows
-* Dependency-aware task execution
-* Scalable monorepo management
-* Consistent developer experience
-
----
-
-## Benefits
-
-### Dependency-Aware Execution
-
-Turbo understands relationships between applications and packages.
-
-For example:
-
-```text
-Identity Service
-        |
-        v
-Shared Types Package
-```
-
-If a shared package changes, Turbo can determine which applications need to be rebuilt.
-
-This prevents unnecessary work and keeps builds efficient.
-
----
-
-### Incremental Builds
-
-Turbo executes only the tasks that are affected by a change.
-
-Benefits:
-
-* Faster builds
-* Faster test execution
-* Reduced developer wait times
-
----
-
-### Consistent Workflows
-
-Common tasks can be executed from the repository root.
-
-Examples:
-
-```bash
-npm run dev
-npm run build
-npm run test
-```
-
-Developers do not need to manually navigate between applications to perform common operations.
-
----
-
-### Scalability
-
-The current repository contains:
-
-* Identity Service
-* Workspace Service
-* UI Application
-
-Future services can be added without changing the overall build strategy.
-
-Examples:
-
-* Notification Service
-* Reporting Service
-* Audit Service
-
-Turbo allows the repository to scale while maintaining manageable build and development workflows.
-
----
-
-## Why Not Separate Repositories?
-
-Using separate repositories would introduce:
-
-* Duplicate configuration
-* Independent dependency management
-* More complex local development
-* Additional CI/CD overhead
-
-For the current stage of Worksphere, a monorepo provides a simpler and more productive development experience.
-
----
-
-## Decision Summary
-
-Turbo was chosen because it complements the monorepo architecture and provides a scalable foundation for managing multiple applications and shared packages within a single repository.
-
-The focus is not only on the current structure but also on supporting future growth without increasing operational complexity.
 # Monorepo Architecture
 
-## Purpose
+## Overview
 
-Why Worksphere uses a monorepo.
+WorkSphere maintains independently structured applications and shared packages within a single repository.
 
----
-
-## Repository Structure
-
-```text
-saas-platform/
-├── apps/
-├── packages/
-├── docs/
-├── infra/
-├── scripts/
-├── turbo.json
-├── package.json
-└── tsconfig.base.json
-```
-
-Explanation of each directory.
-
----
+The monorepo uses npm workspaces for dependency management and Turborepo for task orchestration.
 
 ## Applications
 
-### Identity Service
+- Identity Service.
+- Workspace Service.
+- Notification Service.
+- Angular UI.
 
-Responsibilities:
-
-* Authentication
-* Sessions
-* User Management
-
-### Workspace Service
-
-Responsibilities:
-
-* Organizations
-* Memberships
-* Roles
-* Invitations
-
-### UI
-
-Responsibilities:
-
-* Frontend application
-* User workflows
-
----
+Each application maintains its own package configuration and implementation boundaries.
 
 ## Shared Packages
 
-Purpose:
+The shared-contracts package defines cross-service event contracts and validation schemas.
 
-* Shared types
-* Constants
-* Utility functions
-* Event contracts
-
-Guiding Principle:
-
-Code should only move to shared packages when used by multiple applications.
-
----
+Applications consume compiled exports from the shared package.
 
 ## Dependency Management
 
-Worksphere uses npm workspaces.
+npm workspaces provide centralized installation and local workspace linking.
 
-Benefits:
+Application-specific dependency versions may differ where required.
 
-* Single dependency installation
-* Local package linking
-* Simplified package management
+For example, frontend tooling and backend services may require different TypeScript versions.
 
----
+Dependency compatibility must be checked when upgrading shared tooling.
 
 ## Build Orchestration
 
-Worksphere uses Turbo.
+Turborepo coordinates configured application tasks.
 
-### Why Turbo?
+The build task depends on upstream build tasks and declares dist directories as build outputs.
 
-The repository contains multiple applications that will continue to grow over time.
+Development tasks are persistent and are not cached.
 
-Turbo was selected because it provides:
-
-* Dependency-aware task execution
-* Incremental builds
-* Consistent development workflows
-* Better scalability as services are added
-
-Examples:
+This enables common commands to be executed from the repository root.
 
 ```bash
-npm run dev
+npm install
 npm run build
-npm run test
+npm run dev
+npm test
 ```
 
----
+Build dependency ordering depends on correctly declared workspace dependencies.
 
-## Service Boundaries
+## Architectural Boundaries
 
-Identity Service owns:
+A monorepo does not imply a shared runtime or shared database.
 
-* Users
-* Authentication
-* Sessions
+Each service retains ownership of its domain and persistence.
 
-Workspace Service owns:
+Applications communicate through APIs and explicit event contracts.
 
-* Organizations
-* Memberships
-* Roles
-* Invitations
+Service-specific business logic should not be moved into shared packages merely for convenience.
 
-Applications should not directly access another application's internals.
+## Benefits
 
-Communication should occur through:
+- Coordinated dependency management.
+- Easier cross-service contract changes.
+- Consistent development commands.
+- Centralized architectural documentation.
 
-* APIs
-* Shared contracts
-* Events
+## Trade-offs
 
----
+- Dependency-version conflicts require attention.
+- Incorrect task dependencies may create build-order failures.
+- Shared changes can affect multiple applications.
+- Repository-level access is broader than in separately managed repositories.
 
-## Design Principles
+## Related Documents
 
-1. Explicit service ownership.
-2. Shared contracts over duplicated code.
-3. Framework-agnostic shared packages.
-4. Minimize unnecessary abstractions.
-5. Maintain clear service boundaries.
-
----
-
-## Future Evolution
-
-Potential future services:
-
-* Notification Service
-* Reporting Service
-* Audit Service
-* File Management Service
-
-The monorepo structure allows new services to be introduced without changing the overall repository architecture.
+- [Project Structure](project-structure.md)
+- [Turborepo Configuration](turbo.md)
+- [Shared Contracts](shared-contracts.md)

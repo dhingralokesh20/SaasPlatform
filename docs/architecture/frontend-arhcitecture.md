@@ -1,203 +1,101 @@
 # Frontend Architecture
 
-## Purpose
+## Overview
 
-The WorkSphere frontend provides the user interface layer for interacting with backend services.
+WorkSphere's frontend is an Angular application that provides authentication interfaces and a workspace application shell.
 
-The frontend is built using Angular with a focus on modularity, maintainability, and predictable state management.
+The frontend uses Angular 21, TypeScript, Angular Material, Tailwind CSS and RxJS.
 
----
+## Architecture
 
-# Technology Stack
-
-Current technologies:
-
-- Angular
-- TypeScript
-- Angular Material
-- Reactive Forms
-- RxJS
-
----
-
-# High Level Architecture
-
-```text
-                 Browser
-                    |
-                    v
-              Angular Application
-                    |
-        +-----------+-----------+
-        |                       |
-        v                       v
- Components                Services
-        |                       |
-        v                       v
-    State Management       HTTP Layer
-                                |
-                                v
-                         Backend APIs
+```mermaid
+flowchart TD
+    Browser --> Angular
+    Angular --> Components
+    Components --> Services
+    Services --> HTTPClient
+    HTTPClient --> Interceptor
+    Interceptor --> Backend[Backend APIs]
+    Services --> AuthState
+    AuthState --> Guards[Route Guards]
 ```
 
----
+## Application Structure
 
-# Architectural Principles
+- Pages and components render interfaces and handle user interactions.
+- Services encapsulate API communication.
+- State services expose reactive application state.
+- Route guards control frontend navigation.
+- HTTP interceptors handle request configuration and authentication recovery.
 
-The frontend follows:
+## Authentication State
 
-- Component-driven architecture
-- Feature-based organization
-- Reactive programming
-- Separation of UI and business logic
-- Reusable services
-- Centralized API communication
+AuthState maintains the current user and initialization state using RxJS BehaviorSubject instances.
 
----
+Authentication initialization executes during application startup.
 
-# Application Layers
+The initializer attempts to restore the authenticated user through the `/auth/me` endpoint.
 
-## Components
+If authentication fails with an unauthorized response, it attempts token refresh and requests user information again.
 
-Components are responsible for:
+Guest-facing routes may bypass authentication restoration.
 
-- Rendering UI
-- Handling user interaction
-- Managing component-level state
+## HTTP Communication
 
-Components should avoid:
+HttpClientService provides centralized backend communication.
 
-- Direct API calls
-- Complex business logic
-- Data transformation logic
+Requests use a configured API base URL and include credentials so browser cookies can accompany requests.
 
----
+The HTTP interceptor:
 
-## Services
+- Includes credentials.
+- Configures JSON request headers.
+- Attempts refresh following unauthorized responses.
+- Retries the original request after successful refresh.
+- Avoids recursively refreshing the refresh endpoint.
+- Redirects to login when refresh fails outside public routes.
 
-Services contain reusable application logic.
+## Route Protection
 
-Examples:
+The frontend implements:
 
-- Authentication service
-- User service
-- Workspace service
+- AuthGuard for authenticated routes.
+- AuthRedirectGuard for authentication-page navigation.
+- GuestGuard for guest-oriented routes.
 
-Responsibilities:
+Frontend guards improve navigation behavior but do not replace server-side authorization.
 
-- API communication
-- Business operations
-- Shared functionality
+## Authentication Tokens
 
----
+Access and refresh tokens are transported using browser cookies.
 
-## State Management
+The frontend does not need to persist these tokens in localStorage.
 
-Application state is managed through dedicated state services.
+The backend sets these cookies as HttpOnly, so frontend code cannot read them.
 
-Current examples:
+## Current Interfaces
 
-- Authentication state
+- Registration.
+- Login.
+- MFA verification.
+- Password recovery.
+- Dashboard application shell.
+- Projects, members and settings navigation.
 
-Responsibilities:
+The presence of a frontend route does not imply that its corresponding business functionality is complete.
 
-- Store current user
-- Maintain application session state
-- Provide reactive access to components
+## Current Limitations
 
----
+Concurrent unauthorized responses can independently trigger token refresh.
 
-# HTTP Layer
+Although a separate TokenRefreshService exists, it is not used by the active HTTP interceptor to coordinate refresh requests.
 
-All backend communication passes through a centralized HTTP abstraction.
+Workspace-facing functionality remains under development.
 
-Responsibilities:
+## Future Improvements
 
-- Base URL handling
-- Credentials configuration
-- Request interception
-- Error handling
-
----
-
-# Authentication Architecture
-
-Authentication flow:
-
-```text
-User Login
-     |
-     v
-Auth Service
-     |
-     v
-Identity API
-     |
-     v
-Session Cookies
-     |
-     v
-Auth State Bootstrap
-```
-
-Authentication uses:
-
-- HttpOnly cookies
-- JWT access tokens
-- Refresh token rotation
-
----
-
-# Forms
-
-Reactive forms are used for user input handling.
-
-Benefits:
-
-- Strong validation
-- Predictable state
-- Better error handling
-- Easier testing
-
----
-
-# Component Communication
-
-Communication patterns:
-
-Parent → Child:
-
-- Input bindings
-
-Child → Parent:
-
-- Event emitters
-
-Shared data:
-
-- Services / State
-
----
-
-# Error Handling
-
-Frontend handles:
-
-- API validation errors
-- Authentication failures
-- Form errors
-- Network failures
-
-Backend error codes are mapped into user-friendly messages.
-
----
-
-# Future Enhancements
-
-Planned improvements:
-
-- Global auth bootstrap
-- Route guards
-- Feature modules
-- Advanced state management
-- Offline support
+- Centralized single-flight token refresh.
+- Complete organization management interfaces.
+- Consistent API error mapping.
+- Improved frontend integration testing.
+- Organization-scoped navigation and permissions.
