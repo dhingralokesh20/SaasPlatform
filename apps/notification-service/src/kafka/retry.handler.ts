@@ -8,55 +8,53 @@ import {
 } from "../consumers/eventMessage";
 
 import { logger } from "../logger";
-import { RetryPublisher } from "./retry.publisher";
+import { createRetryJob } from "./retry.repository";
 import { serializeOriginalMessage } from "./retry.serializer";
 
 export function createRetryAwareHandler(
-  publisher: RetryPublisher,
-  route: EventRouter
+  consumerGroup: string,
+  route: EventRouter,
 ): EachMessageHandler {
   return async ({ topic, partition, message }) => {
     try {
       await processEvent(message.value, route);
-      return;
     } catch (error) {
-      const permanent = error instanceof PermanentEventError;
+      const permanent =
+        error instanceof PermanentEventError;
+
+      const failureCode = permanent
+        ? error.message
+        : "processing_error";
 
       const original = serializeOriginalMessage(
         topic,
         partition,
-        message
+        message,
       );
-
-      const failure = {
-        code: permanent
-          ? error.message
-          : "processing_error",
-        failedAt: new Date().toISOString(),
-      };
 
       logger.error("Kafka event processing failed", {
         topic,
         partition,
         offset: message.offset,
-        classification: permanent ? "permanent" : "transient",
-        reason: failure.code,
+        consumerGroup,
+        classification: permanent
+          ? "permanent"
+          : "transient",
+        reason: failureCode,
       });
 
-      if (permanent) {
-        await publisher.publishDlq(
-          original,
-          1,
-          "PERMANENT",
-          failure
-        );
-      } else {
-        await publisher.publishRetry(
-          original,
-          1,
-          failure
-        );
-      }
+      const job = await createRetryJob({
+        consumerGroup,
+        original,
+        failureCode,
+        permanent,
+      });
+
+      logger.info("Failure persisted successfully", {
+        jobId: job.id,
+        consumerGroup,
+        status: job.status,
+      });
     }
   };
 }

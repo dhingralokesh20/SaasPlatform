@@ -3,10 +3,7 @@ import {
   completeDlqJob,
   releaseDlqJob,
 } from "./retry.repository";
-import {
-  dlqPublisher,
-  type DlqPublisher,
-} from "./dlq.publisher";
+import { dlqPublisher, type DlqPublisher } from "./dlq.publisher";
 import type { EventDomain } from "./retry.types";
 
 export interface RunDlqWorkerOptions {
@@ -45,25 +42,23 @@ export async function runDlqWorker(
 
   for (const job of jobs) {
     const claimToken = job.claimToken;
-
-    if (!claimToken) {
-      throw new Error(`Claimed DLQ job ${job.id} has no token`);
+    if (
+      !claimToken ||
+      !job.lockedUntil ||
+      job.lockedUntil.getTime() <= Date.now()
+    ) {
+      result.lostOwnership++;
+      continue;
     }
-
     // Keep publication and completion in separate error paths.
     try {
-      await publisher.publish(
-        job,
-        options.domain,
-        options.consumer,
-      );
+      await publisher.publish(job, options.domain, options.consumer);
     } catch {
       try {
         const released = await releaseDlqJob({
           id: job.id,
           consumerGroup: options.consumerGroup,
           claimToken,
-          failureCode: "DLQ_PUBLISH_FAILED",
         });
 
         if (released) {
