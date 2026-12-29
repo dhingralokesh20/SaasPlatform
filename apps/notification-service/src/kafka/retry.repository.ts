@@ -1,14 +1,15 @@
 import { NotificationRetryJob } from "../db/models/notification-retry-job.model";
 import { RetryJobStatus } from "../db/models/notification-retry-job.model";
-import type { OriginalKafkaMessage } from "./retry.types";
+import { DEFAULT_RETRY_POLICY, type OriginalKafkaMessage } from "./retry.types";
 import { randomUUID } from "node:crypto";
-import { Op, Transaction } from "sequelize";
+import { Op, Transaction, literal } from "sequelize";
 import { sequelize } from "../db/sequelize";
 
 export interface CreateRetryJobInput {
   consumerGroup: string;
   original: OriginalKafkaMessage;
   failureCode: string;
+  permanent?: boolean;
 }
 
 export async function createRetryJob(
@@ -29,15 +30,22 @@ export async function createRetryJob(
       sourceOffset: input.original.offset,
       originalMessage: input.original,
 
-      status: RetryJobStatus.PENDING,
+      status: input.permanent
+        ? RetryJobStatus.DLQ_PENDING
+        : RetryJobStatus.PENDING,
+
       attempts: 1,
 
-      nextAttemptAt: new Date(Date.now() + 5_000),
+      nextAttemptAt: new Date(
+        Date.now() +
+          (input.permanent ? 0 : DEFAULT_RETRY_POLICY.retryDelaysMs[0]),
+      ),
 
       lockedUntil: null,
       claimToken: null,
 
       lastErrorCode: input.failureCode,
+      failureCategory: input.permanent ? "PERMANENT" : null,
       completedAt: null,
     },
   });
@@ -63,6 +71,7 @@ export async function completeRetryJob({
   const [updatedCount] = await NotificationRetryJob.update(
     {
       status: RetryJobStatus.COMPLETED,
+      attempts: literal('"attempts" + 1'),
       completedAt: new Date(),
       lockedUntil: null,
       claimToken: null,
@@ -137,22 +146,18 @@ export async function claimDueRetryJobs({
   });
 }
 
-const MAX_ATTEMPTS = 4;
-
-const RETRY_DELAYS_MS: Record<number, number> = {
-  2: 15_000,
-  3: 45_000,
-};
 export async function failRetryJob({
   id,
   consumerGroup,
   claimToken,
   failureCode,
+  permanent = false,
 }: {
   id: string;
   consumerGroup: string;
   claimToken: string;
   failureCode: string;
+  permanent?: boolean;
 }): Promise<boolean> {
   return sequelize.transaction(async (transaction) => {
     const job = await NotificationRetryJob.findOne({
@@ -161,7 +166,9 @@ export async function failRetryJob({
         consumerGroup,
         status: RetryJobStatus.PROCESSING,
         claimToken,
-        lockedUntil: { [Op.gt]: new Date() },
+        lockedUntil: {
+          [Op.gt]: new Date(),
+        },
       },
       lock: transaction.LOCK.UPDATE,
       transaction,
@@ -169,13 +176,18 @@ export async function failRetryJob({
 
     if (!job) return false;
 
-    if (job.attempts >= MAX_ATTEMPTS) {
+    const completedAttempts = job.attempts + 1;
+
+    if (permanent || completedAttempts >= DEFAULT_RETRY_POLICY.maxAttempts) {
       await job.update(
         {
           status: RetryJobStatus.DLQ_PENDING,
+          attempts: completedAttempts,
+          lastErrorCode: failureCode,
+          failureCategory: permanent ? "PERMANENT" : "RETRY_EXHAUSTED",
+          nextAttemptAt: new Date(),
           lockedUntil: null,
           claimToken: null,
-          lastErrorCode: failureCode,
         },
         { transaction },
       );
@@ -183,21 +195,21 @@ export async function failRetryJob({
       return true;
     }
 
-    const nextAttempt = job.attempts + 1;
-
-    const delayMs = RETRY_DELAYS_MS[job.attempts];
+    const delayMs = DEFAULT_RETRY_POLICY.retryDelaysMs[completedAttempts - 1];
 
     if (delayMs === undefined) {
-      throw new Error(`Missing retry delay for attempt ${job.attempts}`);
+      throw new Error(`Missing retry delay for attempt ${completedAttempts}`);
     }
+
     await job.update(
       {
         status: RetryJobStatus.PENDING,
-        attempts: nextAttempt,
+        attempts: completedAttempts,
+        lastErrorCode: failureCode,
         nextAttemptAt: new Date(Date.now() + delayMs),
         lockedUntil: null,
         claimToken: null,
-        lastErrorCode: failureCode,
+        failureCategory: null,
       },
       { transaction },
     );
@@ -296,12 +308,10 @@ export async function releaseDlqJob({
   id,
   consumerGroup,
   claimToken,
-  failureCode,
 }: {
   id: string;
   consumerGroup: string;
   claimToken: string;
-  failureCode: string;
 }): Promise<boolean> {
   const [updatedCount] = await NotificationRetryJob.update(
     {
@@ -309,7 +319,6 @@ export async function releaseDlqJob({
       nextAttemptAt: new Date(Date.now() + DLQ_RETRY_DELAY_MS),
       lockedUntil: null,
       claimToken: null,
-      lastErrorCode: failureCode,
     },
     {
       where: {

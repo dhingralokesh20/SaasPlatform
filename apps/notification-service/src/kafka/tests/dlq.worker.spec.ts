@@ -32,6 +32,7 @@ function fakeJob(): NotificationRetryJob {
     id: "retry-job-1",
     consumerGroup: options.consumerGroup,
     claimToken: "claim-token-1",
+    lockedUntil: new Date(Date.now() + 60_000),
   } as NotificationRetryJob;
 }
 
@@ -72,33 +73,30 @@ describe("DLQ worker", () => {
 
   it("releases a job when Kafka publishing fails", async () => {
     const publisher: DlqPublisher = {
-      publish: vi.fn().mockRejectedValue(
-        new Error("Kafka unavailable"),
-      ),
+      publish: vi.fn().mockRejectedValue(new Error("Kafka unavailable")),
     };
 
     const result = await runDlqWorker(options, publisher);
 
     expect(completeMock).not.toHaveBeenCalled();
-    expect(releaseMock).toHaveBeenCalledWith({
-      id: "retry-job-1",
-      consumerGroup: options.consumerGroup,
-      claimToken: "claim-token-1",
-      failureCode: "DLQ_PUBLISH_FAILED",
-    });
+    expect(releaseMock).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        id: "retry-job-1",
+        consumerGroup: options.consumerGroup,
+        claimToken: "claim-token-1",
+      }),
+    );
     expect(result.released).toBe(1);
   });
 
   it("does not release a job after Kafka ACK if DB completion fails", async () => {
     const publisher = fakePublisher();
 
-    completeMock.mockRejectedValue(
-      new Error("PostgreSQL unavailable"),
-    );
+    completeMock.mockRejectedValue(new Error("PostgreSQL unavailable"));
 
-    await expect(
-      runDlqWorker(options, publisher),
-    ).rejects.toThrow("PostgreSQL unavailable");
+    await expect(runDlqWorker(options, publisher)).rejects.toThrow(
+      "PostgreSQL unavailable",
+    );
 
     expect(publisher.publish).toHaveBeenCalledOnce();
     expect(releaseMock).not.toHaveBeenCalled();
@@ -107,10 +105,7 @@ describe("DLQ worker", () => {
   it("reports lost ownership when completion is fenced out", async () => {
     completeMock.mockResolvedValue(false);
 
-    const result = await runDlqWorker(
-      options,
-      fakePublisher(),
-    );
+    const result = await runDlqWorker(options, fakePublisher());
 
     expect(result.lostOwnership).toBe(1);
     expect(result.published).toBe(0);
@@ -125,5 +120,22 @@ describe("DLQ worker", () => {
 
     expect(result.claimed).toBe(0);
     expect(publisher.publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["expired lease", { lockedUntil: new Date(0) }],
+    ["missing lease", { lockedUntil: null }],
+    ["missing claim token", { claimToken: null }],
+  ] as const)("skips jobs with %s", async (_, overrides) => {
+    claimMock.mockResolvedValue([Object.assign(fakeJob(), overrides)]);
+    const publisher = fakePublisher();
+    const result = await runDlqWorker(options, publisher);
+
+    expect(result.claimed).toBe(1);
+    expect(result.lostOwnership).toBe(1);
+    expect(result.published).toBe(0);
+    expect(publisher.publish).not.toHaveBeenCalled();
+    expect(completeMock).not.toHaveBeenCalled();
+    expect(releaseMock).not.toHaveBeenCalled();
   });
 });

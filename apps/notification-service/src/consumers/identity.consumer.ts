@@ -1,4 +1,4 @@
-import { eventMessageHandler } from "./eventMessage";
+import { createRetryAwareHandler } from "../kafka/retry.handler";
 import {
   createConsumer,
   connectConsumer,
@@ -7,6 +7,10 @@ import {
 
 import { logger } from "../logger";
 import { handleIdentityEvent } from "../router/identityEvent.router";
+import { NOTIFICATION_WORKERS } from "../kafka/worker.config";
+
+
+const CONSUMER_GROUP = NOTIFICATION_WORKERS.identity.consumerGroup;
 
 const RETRY_DELAYS = [1000, 2000, 5000, 10000, 30000];
 
@@ -15,7 +19,7 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function startIdentityConsumer() {
   let attempt = 0;
 
-  const consumer = createConsumer("notification-identity-service");
+  const consumer = createConsumer(CONSUMER_GROUP);
   while (true) {
     try {
       await connectConsumer(consumer);
@@ -28,7 +32,10 @@ export async function startIdentityConsumer() {
       logger.info("Subscribed to identity.events");
 
       await consumer.run({
-        eachMessage: eventMessageHandler(handleIdentityEvent),
+        eachMessage: createRetryAwareHandler(
+          CONSUMER_GROUP,
+          handleIdentityEvent,
+        ),
       });
 
       return;

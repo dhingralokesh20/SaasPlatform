@@ -1,4 +1,3 @@
-
 import {
   DataTypes,
   Model,
@@ -7,7 +6,10 @@ import {
   CreationOptional,
 } from "sequelize";
 import { sequelize } from "../sequelize";
-import type { OriginalKafkaMessage } from "../../kafka/retry.types";
+import type {
+  OriginalKafkaMessage,
+  FailureCategory,
+} from "../../kafka/retry.types";
 
 export enum RetryJobStatus {
   PENDING = "PENDING",
@@ -41,6 +43,7 @@ export class NotificationRetryJob extends Model<
   declare lockedUntil: Date | null;
   declare claimToken: string | null;
 
+  declare failureCategory: CreationOptional<FailureCategory | null>;
   declare lastErrorCode: string | null;
   declare completedAt: Date | null;
 
@@ -91,6 +94,15 @@ NotificationRetryJob.init(
       type: DataTypes.INTEGER,
       allowNull: false,
       defaultValue: 1,
+    },
+
+    failureCategory: {
+      type: DataTypes.STRING(32),
+      allowNull: true,
+      defaultValue: null,
+      validate: {
+        isIn: [["PERMANENT", "RETRY_EXHAUSTED"]],
+      },
     },
 
     nextAttemptAt: {
@@ -154,5 +166,5 @@ NotificationRetryJob.init(
         fields: ["status", "lockedUntil"],
       },
     ],
-  }
+  },
 );

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OriginalKafkaMessage } from "../retry.types";
 import { NotificationRetryJob } from "../../db/models/notification-retry-job.model";
-import { createRetryJob } from "../retry.repository";
+import { createRetryJob, releaseDlqJob } from "../retry.repository";
 
 vi.mock("../../db/sequelize", () => ({
   sequelize: {
@@ -13,14 +13,36 @@ vi.mock("../../db/sequelize", () => ({
 vi.mock("../../db/models/notification-retry-job.model", () => ({
   NotificationRetryJob: {
     findOrCreate: vi.fn(),
+    update: vi.fn(),
   },
   RetryJobStatus: {
     PENDING: "PENDING",
+    DLQ_PENDING: "DLQ_PENDING",
+    DLQ_PROCESSING: "DLQ_PROCESSING",
   },
 }));
 
 
 const findOrCreate = vi.mocked(NotificationRetryJob.findOrCreate);
+
+it("releases a DLQ job without overwriting the processing failure", async () => {
+  const update = vi.mocked(NotificationRetryJob.update);
+  update.mockResolvedValueOnce([1]);
+
+  const released = await releaseDlqJob({
+    id: "job-1",
+    consumerGroup: "notification-identity-service",
+    claimToken: "claim-1",
+  });
+
+  expect(released).toBe(true);
+  expect(update.mock.calls[0][0]).toStrictEqual({
+    status: "DLQ_PENDING",
+    nextAttemptAt: expect.any(Date),
+    lockedUntil: null,
+    claimToken: null,
+  });
+});
 
 const original: OriginalKafkaMessage = {
   topic: "identity.events",

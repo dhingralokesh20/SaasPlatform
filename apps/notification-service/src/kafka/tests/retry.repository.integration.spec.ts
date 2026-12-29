@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sequelize } from "../../db/sequelize";
 import {
   NotificationRetryJob,
@@ -7,6 +7,7 @@ import {
 } from "../../db/models/notification-retry-job.model";
 import {
   claimDueRetryJobs,
+  createRetryJob,
   completeRetryJob,
   failRetryJob,
   claimDueDlqJobs,
@@ -34,6 +35,7 @@ describe("retry repository — PostgreSQL integration", () => {
       lockedUntil: Date | null;
       claimToken: string | null;
       attempts: number;
+      failureCategory: NotificationRetryJob["failureCategory"];
     }> = {},
   ) {
     const offset = String(++offsetCounter);
@@ -75,17 +77,77 @@ describe("retry repository — PostgreSQL integration", () => {
   }
 
   beforeAll(async () => {
+    if (sequelize.getDatabaseName() !== "notification_service_test") {
+      throw new Error("Refusing to run against a non-test database");
+    }
     await sequelize.authenticate();
   });
 
+  afterEach(async () => {
+    await NotificationRetryJob.destroy({ where: { consumerGroup: testGroup } });
+  });
+
   afterAll(async () => {
-    try {
-      await NotificationRetryJob.destroy({
-        where: { consumerGroup: testGroup },
-      });
-    } finally {
-      await sequelize.close();
-    }
+    await sequelize.close();
+  });
+
+  function sourceFailure(permanent = false) {
+    return {
+      consumerGroup: testGroup,
+      original: {
+        topic: "test.retry.events",
+        partition: 2,
+        offset: String(++offsetCounter),
+        keyBase64: null,
+        valueBase64: Buffer.from("{}").toString("base64"),
+        timestamp: String(Date.now()),
+      },
+      permanent,
+      failureCode: permanent ? "invalid_event" : "processing_error",
+    };
+  }
+
+  it("schedules the first failed attempt after five seconds", async () => {
+    const before = Date.now();
+    const job = await createRetryJob(sourceFailure());
+    const after = Date.now();
+    await job.reload();
+    expect(job.status).toBe(RetryJobStatus.PENDING);
+    expect(job.attempts).toBe(1);
+    expect(job.lastErrorCode).toBe("processing_error");
+    expect(job.failureCategory).toBeNull();
+    expect(job.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 5_000);
+    expect(job.nextAttemptAt.getTime()).toBeLessThanOrEqual(after + 5_000);
+  });
+
+  it("deduplicates concurrent deliveries without resetting a claimed job", async () => {
+    const input = sourceFailure();
+    const [first, duplicate] = await Promise.all([
+      createRetryJob(input),
+      createRetryJob(input),
+    ]);
+    expect(duplicate.id).toBe(first.id);
+    await first.update({ nextAttemptAt: new Date(0) });
+    const [claim] = await claimJobs();
+    const replay = await createRetryJob(input);
+    expect(replay.id).toBe(first.id);
+    expect(replay.status).toBe(RetryJobStatus.PROCESSING);
+    expect(replay.claimToken).toBe(claim.claimToken);
+    expect(replay.attempts).toBe(1);
+    expect(
+      await NotificationRetryJob.count({ where: { consumerGroup: testGroup } }),
+    ).toBe(1);
+  });
+
+  it("sends an initial permanent failure directly to the DLQ", async () => {
+    const job = await createRetryJob(sourceFailure(true));
+    await job.reload();
+    expect(job.status).toBe(RetryJobStatus.DLQ_PENDING);
+    expect(job.attempts).toBe(1);
+    expect(job.lastErrorCode).toBe("invalid_event");
+    expect(job.failureCategory).toBe("PERMANENT");
+    expect(await claimJobs()).toHaveLength(0);
+    expect((await claimDlqJobs()).map(({ id }) => id)).toEqual([job.id]);
   });
 
   it("does not claim a job before its due time", async () => {
@@ -221,6 +283,7 @@ describe("retry repository — PostgreSQL integration", () => {
     const persisted = await NotificationRetryJob.findByPk(job.id);
 
     expect(persisted?.status).toBe(RetryJobStatus.COMPLETED);
+    expect(persisted?.attempts).toBe(2);
     expect(persisted?.completedAt).not.toBeNull();
     expect(persisted?.lockedUntil).toBeNull();
     expect(persisted?.claimToken).toBeNull();
@@ -287,8 +350,11 @@ describe("retry repository — PostgreSQL integration", () => {
     expect(persisted?.completedAt).toBeNull();
   });
 
-  it("reschedules attempt 2 after failure", async () => {
-    const job = await createJob({ attempts: 2 });
+  it.each([
+    [2, 15_000],
+    [3, 45_000],
+  ])("reschedules after failed attempt %i", async (attempt, delayMs) => {
+    const job = await createJob({ attempts: attempt - 1 });
 
     const claimedJobs = await claimJobs();
 
@@ -313,43 +379,45 @@ describe("retry repository — PostgreSQL integration", () => {
     const persisted = await NotificationRetryJob.findByPk(job.id);
 
     expect(persisted?.status).toBe(RetryJobStatus.PENDING);
-    expect(persisted?.attempts).toBe(3);
+    expect(persisted?.attempts).toBe(attempt);
+    expect(persisted?.failureCategory).toBeNull();
     expect(persisted?.claimToken).toBeNull();
     expect(persisted?.lockedUntil).toBeNull();
     expect(persisted?.lastErrorCode).toBe("SMTP_TEMPORARY_FAILURE");
 
-    const delay = persisted!.nextAttemptAt.getTime() - before;
-    expect(delay).toBeGreaterThanOrEqual(14_000);
-    expect(delay).toBeLessThanOrEqual(17_000);
+    expect(persisted!.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+      before + delayMs,
+    );
+    expect(persisted!.nextAttemptAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + delayMs,
+    );
   });
 
-  it("reschedules attempt 3 after failure", async () => {
-    const job = await createJob({ attempts: 3 });
+  it("sends a permanent retry failure directly to the DLQ", async () => {
+    const job = await createJob();
     const [claimed] = await claimJobs();
-
-    const before = Date.now();
 
     const result = await failRetryJob({
       id: job.id,
       consumerGroup: testGroup,
       claimToken: claimed.claimToken!,
-      failureCode: "SMTP_TIMEOUT",
+      failureCode: "invalid_event",
+      permanent: true,
     });
 
     expect(result).toBe(true);
 
     const persisted = await NotificationRetryJob.findByPk(job.id);
 
-    expect(persisted?.status).toBe(RetryJobStatus.PENDING);
-    expect(persisted?.attempts).toBe(4);
-
-    const delay = persisted!.nextAttemptAt.getTime() - before;
-    expect(delay).toBeGreaterThanOrEqual(44_000);
-    expect(delay).toBeLessThanOrEqual(47_000);
+    expect(persisted?.status).toBe(RetryJobStatus.DLQ_PENDING);
+    expect(persisted?.attempts).toBe(2);
+    expect(persisted?.failureCategory).toBe("PERMANENT");
+    expect(persisted?.lastErrorCode).toBe("invalid_event");
+    expect(await claimJobs()).toHaveLength(0);
   });
 
   it("moves exhausted attempt 4 to DLQ_PENDING", async () => {
-    const job = await createJob({ attempts: 4 });
+    const job = await createJob({ attempts: 3 });
     const [claimed] = await claimJobs();
 
     const result = await failRetryJob({
@@ -365,6 +433,8 @@ describe("retry repository — PostgreSQL integration", () => {
 
     expect(persisted?.status).toBe(RetryJobStatus.DLQ_PENDING);
     expect(persisted?.attempts).toBe(4);
+    expect(persisted?.failureCategory).toBe("RETRY_EXHAUSTED");
+    expect(persisted?.lastErrorCode).toBe("MAX_RETRIES_EXHAUSTED");
     expect(persisted?.claimToken).toBeNull();
     expect(persisted?.lockedUntil).toBeNull();
 
@@ -454,16 +524,26 @@ describe("retry repository — PostgreSQL integration", () => {
   });
 
   it("reclaims an expired DLQ lease with a new token", async () => {
+    const previousToken = randomUUID();
     const job = await createJob({
       status: RetryJobStatus.DLQ_PROCESSING,
-      claimToken: randomUUID(),
+      claimToken: previousToken,
       lockedUntil: new Date(Date.now() - 1_000),
     });
 
     const claimed = (await claimDlqJobs()).find((item) => item.id === job.id);
 
     expect(claimed).toBeDefined();
-    expect(claimed?.claimToken).not.toBe("expired-dlq-token");
+    expect(claimed?.claimToken).toBeTruthy();
+    expect(claimed?.claimToken).not.toBe(previousToken);
+    expect(
+      await releaseDlqJob({
+        id: job.id,
+        consumerGroup: testGroup,
+        claimToken: previousToken,
+      }),
+    ).toBe(false);
+    expect((await job.reload()).claimToken).toBe(claimed?.claimToken);
     expect(claimed?.status).toBe(RetryJobStatus.DLQ_PROCESSING);
   });
 
@@ -493,38 +573,44 @@ describe("retry repository — PostgreSQL integration", () => {
     expect(persisted?.lockedUntil).toBeNull();
   });
 
-  it("releases failed DLQ publication with a 30-second delay", async () => {
-    const job = await createJob({
-      status: RetryJobStatus.DLQ_PENDING,
-      nextAttemptAt: new Date(Date.now() - 1_000),
-    });
+  it.each(["PERMANENT", "RETRY_EXHAUSTED"] as const)(
+    "preserves %s on DLQ release with a 30-second delay",
+    async (failureCategory) => {
+      const job = await createJob({
+        status: RetryJobStatus.DLQ_PENDING,
+        failureCategory,
+        attempts: failureCategory === "PERMANENT" ? 1 : 4,
+        nextAttemptAt: new Date(Date.now() - 1_000),
+      });
 
-    const claimed = (await claimDlqJobs()).find((item) => item.id === job.id);
+      const claimed = (await claimDlqJobs()).find((item) => item.id === job.id);
 
-    expect(claimed).toBeDefined();
+      expect(claimed).toBeDefined();
 
-    const before = Date.now();
+      const before = Date.now();
 
-    const result = await releaseDlqJob({
-      id: job.id,
-      consumerGroup: testGroup,
-      claimToken: claimed!.claimToken!,
-      failureCode: "KAFKA_PUBLISH_FAILED",
-    });
+      const result = await releaseDlqJob({
+        id: job.id,
+        consumerGroup: testGroup,
+        claimToken: claimed!.claimToken!,
+      });
 
-    expect(result).toBe(true);
+      expect(result).toBe(true);
 
-    const persisted = await NotificationRetryJob.findByPk(job.id);
+      const persisted = await NotificationRetryJob.findByPk(job.id);
 
-    expect(persisted?.status).toBe(RetryJobStatus.DLQ_PENDING);
-    expect(persisted?.claimToken).toBeNull();
-    expect(persisted?.lockedUntil).toBeNull();
-    expect(persisted?.lastErrorCode).toBe("KAFKA_PUBLISH_FAILED");
+      expect(persisted?.status).toBe(RetryJobStatus.DLQ_PENDING);
+      expect(persisted?.claimToken).toBeNull();
+      expect(persisted?.lockedUntil).toBeNull();
+      expect(persisted?.lastErrorCode).toBe("TEST_FAILURE");
+      expect(persisted?.failureCategory).toBe(failureCategory);
+      expect(persisted?.attempts).toBe(job.attempts);
 
-    const delay = persisted!.nextAttemptAt.getTime() - before;
-    expect(delay).toBeGreaterThanOrEqual(29_000);
-    expect(delay).toBeLessThanOrEqual(32_000);
-  });
+      const delay = persisted!.nextAttemptAt.getTime() - before;
+      expect(delay).toBeGreaterThanOrEqual(29_000);
+      expect(delay).toBeLessThanOrEqual(32_000);
+    },
+  );
 
   it("rejects DLQ completion from a stale worker", async () => {
     const job = await createJob({

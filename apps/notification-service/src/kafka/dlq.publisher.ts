@@ -21,21 +21,16 @@ export const dlqPublisher: DlqPublisher = {
     const topics = getRetryTopics(domain, consumer);
 
     if (job.sourceTopic !== topics.source) {
-      throw new Error(
-        `Source topic mismatch: ${job.sourceTopic}`,
-      );
+      throw new Error(`Source topic mismatch: ${job.sourceTopic}`);
     }
 
-    const dlqId = createDlqId(
-      job.originalMessage,
-      job.consumerGroup,
-    );
+    const dlqId = createDlqId(job.originalMessage, job.consumerGroup);
 
     const envelope: DeadLetterEnvelope = {
       dlqId,
       original: job.originalMessage,
       failure: {
-        category: "RETRY_EXHAUSTED",
+        category: job.failureCategory ?? "RETRY_EXHAUSTED",
         code: job.lastErrorCode ?? "UNKNOWN_FAILURE",
         failedAt: new Date().toISOString(),
       },

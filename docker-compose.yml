@@ -90,6 +90,8 @@ services:
         condition: service_healthy
       kafka-3:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
     networks:
       - worksphere-network
@@ -134,6 +136,8 @@ services:
         condition: service_healthy
       kafka-3:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
     networks:
       - worksphere-network
@@ -178,19 +182,45 @@ services:
         condition: service_healthy
       kafka-3:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
 
     networks:
       - worksphere-network
 
+  kafka-init:
+    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    networks:
+      - worksphere-network
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        # Retry scheduling lives in PostgreSQL. Kafka carries source events and DLQs.
+        for topic in identity.events workspace.events identity.events.notification.dlq workspace.events.notification.dlq; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092,kafka-2:9092,kafka-3:9092 \
+            --create --if-not-exists --topic "$$topic" \
+            --partitions 3 --replication-factor 3 --config min.insync.replicas=2
+        done
+
   kafka-1:
-    image: apache/kafka:latest
+    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     container_name: worksphere-kafka-1
 
     ports:
       - "${KAFKA_1_PORT}:9092"
 
     environment:
-      KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set a dedicated local Kafka cluster ID}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_METADATA_LOG_DIR: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_NODE_ID: 1
 
       KAFKA_PROCESS_ROLES: broker,controller
@@ -237,14 +267,17 @@ services:
       - worksphere-network
 
   kafka-2:
-    image: apache/kafka:latest
+    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     container_name: worksphere-kafka-2
 
     ports:
       - "${KAFKA_2_PORT}:9092"
 
     environment:
-      KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set a dedicated local Kafka cluster ID}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_METADATA_LOG_DIR: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_NODE_ID: 2
 
       KAFKA_PROCESS_ROLES: broker,controller
@@ -291,14 +324,17 @@ services:
       - worksphere-network
 
   kafka-3:
-    image: apache/kafka:latest
+    image: apache/kafka@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837
     container_name: worksphere-kafka-3
 
     ports:
       - "${KAFKA_3_PORT}:9092"
 
     environment:
-      KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:?Set a dedicated local Kafka cluster ID}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_METADATA_LOG_DIR: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_NODE_ID: 3
 
       KAFKA_PROCESS_ROLES: broker,controller
