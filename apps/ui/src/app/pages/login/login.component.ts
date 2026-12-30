@@ -1,6 +1,6 @@
-import { Component, inject, ViewChild, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, ViewChild, ChangeDetectorRef, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -8,6 +8,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AuthService } from '../../service/auth.service';
 import { AuthState } from '../../state/auth.state';
 import { OtpVerificationComponent } from './otp-verification/otp-verification.component';
+import { isInvitationReturnTo, safeReturnTo } from '../../utils/return-to';
 
 @Component({
   selector: 'app-login',
@@ -23,7 +24,8 @@ import { OtpVerificationComponent } from './otp-verification/otp-verification.co
   templateUrl: './login.component.html',
   styleUrl: './login.component.css',
 })
-export class LoginComponent {
+export class LoginComponent implements OnInit {
+  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
   private readonly authService = inject(AuthService);
@@ -50,11 +52,33 @@ export class LoginComponent {
 
   private challengeId: string | null = null;
 
+  /**
+   * Where to go after authentication. Read once on init and kept in memory,
+   * so it survives the MFA step (same component); validated as an in-app
+   * path before use.
+   */
+  private returnTo: string | null = null;
+
+  protected fromInvitation = false;
+
   protected readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],
     rememberMe: [false],
   });
+
+  ngOnInit(): void {
+    const params = this.route.snapshot.queryParamMap;
+
+    this.returnTo = safeReturnTo(params.get('returnTo'));
+    this.fromInvitation = isInvitationReturnTo(this.returnTo);
+
+    const email = params.get('email');
+
+    if (email) {
+      this.form.controls.email.setValue(email);
+    }
+  }
 
   protected togglePasswordVisibility(): void {
     this.hidePassword = !this.hidePassword;
@@ -233,7 +257,7 @@ export class LoginComponent {
 
         this.authState.setUser(user);
 
-        this.router.navigate(['/dashboard']);
+        this.router.navigateByUrl(this.returnTo ?? '/dashboard');
       },
 
       error: () => {

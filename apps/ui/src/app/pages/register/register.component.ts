@@ -6,6 +6,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '../../service/auth.service';
 import { AuthState } from '../../state/auth.state';
+import { safeReturnTo } from '../../utils/return-to';
 
 @Component({
   selector: 'app-register',
@@ -40,15 +41,29 @@ export class RegisterComponent implements OnInit {
   protected invitedEmail: string | null = null;
   protected missingEmail = false;
 
+  /** Carries the invitation context to the sign-in page. */
+  protected signInQueryParams: Record<string, string> = {};
+
+  /** Set when the email is already registered: offer sign-in instead. */
+  protected accountExists = false;
+
+  // Mirrors the backend registerSchema, which trims values before checking
+  // lengths: a whitespace-only name must fail here, not with a server 400.
   protected readonly form = this.fb.nonNullable.group({
     password: ['', Validators.required],
-    username: ['', [Validators.minLength(3), Validators.maxLength(30)]],
-    firstName: ['', [Validators.required, Validators.maxLength(50)]],
-    lastName: ['', [Validators.required, Validators.maxLength(50)]],
+    username: ['', [Validators.minLength(3), Validators.maxLength(30), Validators.pattern(/^\S*$/)]],
+    firstName: ['', [Validators.required, Validators.maxLength(50), Validators.pattern(/\S/)]],
+    lastName: ['', [Validators.required, Validators.maxLength(50), Validators.pattern(/\S/)]],
   });
 
   ngOnInit(): void {
     const email = this.route.snapshot.queryParamMap.get('email');
+    const returnTo = safeReturnTo(this.route.snapshot.queryParamMap.get('returnTo'));
+
+    this.signInQueryParams = {
+      ...(returnTo && { returnTo }),
+      ...(email && { email }),
+    };
 
     if (!email) {
       this.missingEmail = true;
@@ -82,8 +97,8 @@ export class RegisterComponent implements OnInit {
     } = {
       email: this.invitedEmail,
       password,
-      firstName,
-      lastName,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
     };
 
     if (username?.trim()) {
@@ -92,6 +107,7 @@ export class RegisterComponent implements OnInit {
 
     this.loading = true;
     this.errorMessage = null;
+    this.accountExists = false;
 
     this.authService.register(payload).subscribe({
       next: (res: any) => {
@@ -105,8 +121,22 @@ export class RegisterComponent implements OnInit {
       error: (err) => {
         this.loading = false;
 
-        this.errorMessage =
-          err?.error?.message || 'Registration failed. Please try again.';
+        const code = err?.error?.code;
+
+        if (code === 'USER_ALREADY_EXISTS') {
+          // Registered in the meantime (or earlier): continue via sign-in;
+          // the footer link keeps returnTo and email.
+          this.accountExists = true;
+          this.errorMessage = 'An account already exists for this email. Please sign in to continue.';
+        } else if (code === 'VALIDATION_ERROR' && err?.error?.data) {
+          // { field: [messages] } from the backend validator.
+          this.errorMessage = Object.entries(err.error.data as Record<string, string[]>)
+            .map(([field, messages]) => `${field}: ${messages.join(', ')}`)
+            .join(' · ');
+        } else {
+          this.errorMessage =
+            err?.error?.message || 'Registration failed. Please try again.';
+        }
 
         this.cdr.detectChanges();
       },
@@ -120,9 +150,9 @@ export class RegisterComponent implements OnInit {
    * acceptance page remains responsible for the actual acceptance step.
    */
   private navigateAfterAuth(): void {
-    const returnTo = this.route.snapshot.queryParamMap.get('returnTo');
+    const returnTo = safeReturnTo(this.route.snapshot.queryParamMap.get('returnTo'));
 
-    if (returnTo && returnTo.startsWith('/')) {
+    if (returnTo) {
       this.router.navigateByUrl(returnTo);
       return;
     }

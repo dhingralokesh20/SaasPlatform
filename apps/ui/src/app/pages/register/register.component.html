@@ -171,6 +171,12 @@
           >
             Username must be 30 characters or fewer
           </span>
+          <span
+            class="error-msg"
+            *ngIf="form.controls.username.touched && form.controls.username.errors?.['pattern']"
+          >
+            Username cannot contain spaces
+          </span>
         </div>
 
         <!-- First Name Input (required) -->
@@ -192,7 +198,7 @@
           </div>
           <span
             class="error-msg"
-            *ngIf="form.controls.firstName.touched && form.controls.firstName.errors?.['required']"
+            *ngIf="form.controls.firstName.touched && (form.controls.firstName.errors?.['required'] || form.controls.firstName.errors?.['pattern'])"
           >
             First name is required
           </span>
@@ -223,7 +229,7 @@
           </div>
           <span
             class="error-msg"
-            *ngIf="form.controls.lastName.touched && form.controls.lastName.errors?.['required']"
+            *ngIf="form.controls.lastName.touched && (form.controls.lastName.errors?.['required'] || form.controls.lastName.errors?.['pattern'])"
           >
             Last name is required
           </span>
@@ -253,7 +259,7 @@
 
       <p class="auth-footer">
         Already have an account?
-        <a class="auth-link" routerLink="/login" queryParamsHandling="preserve">Sign in</a>
+        <a class="auth-link" routerLink="/login" [queryParams]="signInQueryParams">Sign in</a>
       </p>
     </div>
   </div>

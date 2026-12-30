@@ -56,10 +56,31 @@ export const InvitationCreatedEventSchema = EventMetadataSchema.extend({
   }),
 });
 
+// Exported separately so the producer can validate the payload before it is
+// written to the outbox, not only consumers after it is published.
+export const UserRegisteredPayloadSchema = z.object({
+  userId: z.uuid(),
+  email: z.email(),
+  firstName: z.string().max(255).nullable(),
+  lastName: z.string().max(255).nullable(),
+  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
+});
+
+export const UserRegisteredEventSchema = EventMetadataSchema.extend({
+  eventType: z.literal("USER_REGISTERED"),
+  aggregateType: z.literal("USER"),
+  aggregateId: z.uuid(),
+  payload: UserRegisteredPayloadSchema,
+}).refine((event) => event.aggregateId === event.payload.userId, {
+  message: "aggregateId must match payload.userId",
+  path: ["aggregateId"],
+});
+
 export const EventSchema = z.discriminatedUnion("eventType", [
   OtpRequestedEventSchema,
   PasswordResetRequestedEventSchema,
   InvitationCreatedEventSchema,
+  UserRegisteredEventSchema,
 ]);
 
 export type ValidatedEvent = z.infer<typeof EventSchema>;

@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import { BaseRepository } from "./base.repository";
 import { RepositoryOptions } from "../types/repository.types";
 import { Membership, Organization } from "../db/models";
@@ -60,6 +61,29 @@ export class MembershipRepository extends BaseRepository<Membership> {
           required: true,
         },
       ],
+      transaction: options?.transaction,
+    });
+  }
+
+  /** Membership in any status; used where SUSPENDED/REMOVED matter. */
+  async findAnyMembershipByUserAndOrganization(
+    userId: string,
+    organizationId: string,
+    options?: RepositoryOptions,
+  ) {
+    return this.findOne({ userId, organizationId }, options);
+  }
+
+  async findMembershipsByEmailsAndOrganization(
+    emails: string[],
+    organizationId: string,
+    options?: RepositoryOptions,
+  ) {
+    return this.model.findAll({
+      where: {
+        email: { [Op.in]: emails },
+        organizationId,
+      },
       transaction: options?.transaction,
     });
   }

@@ -44,14 +44,17 @@
       </div>
     }
 
-    <!-- Error / invalid / expired -->
-    @if (!missingToken && !(loading$ | async) && (error$ | async); as errorMessage) {
+    <!-- Error / invalid / expired / revoked -->
+    @if (!missingToken && !(loading$ | async) && (error$ | async); as error) {
       <div class="state-block">
         <h1 class="invitation-title">Invitation unavailable</h1>
-        <div class="alert alert-error">
+        <div class="alert alert-error" role="alert">
           <span class="material-icons-outlined alert-icon">error_outline</span>
-          <span class="alert-text">{{ errorMessage }}</span>
+          <span class="alert-text">{{ error.message }}</span>
         </div>
+        @if (isMemberOutcome(error.code)) {
+          <a class="invitation-button invitation-button--link" routerLink="/dashboard">Go to dashboard</a>
+        }
       </div>
     }
 
@@ -60,6 +63,9 @@
       <div class="state-block">
         <h1 class="invitation-title">You're invited to join</h1>
         <p class="org-name">{{ context.organization.name }}</p>
+        <p class="invitation-meta">
+          Expires {{ context.expiresAt | date: 'medium' }}
+        </p>
 
         @if (!context.authenticated) {
           <p class="invitation-meta">
@@ -68,7 +74,7 @@
           </p>
 
           @if (checkUserError$ | async; as checkUserErrorMessage) {
-            <div class="alert alert-error">
+            <div class="alert alert-error" role="alert">
               <span class="material-icons-outlined alert-icon">error_outline</span>
               <span class="alert-text">{{ checkUserErrorMessage }}</span>
             </div>
@@ -86,13 +92,36 @@
 
         @if (context.authenticated && context.emailMatches) {
           <p class="invitation-meta">
-            You're signing in as:
+            You're signed in as:
             <span class="invitation-email">{{ context.currentUserEmail }}</span>
           </p>
 
-          <button class="invitation-button" type="button" (click)="onAcceptInvitation()">
-            Accept Invitation
-          </button>
+          @if (acceptError$ | async; as acceptError) {
+            <div class="alert alert-error" role="alert" data-testid="accept-error">
+              <span class="material-icons-outlined alert-icon">error_outline</span>
+              <span class="alert-text">{{ acceptError.message }}</span>
+            </div>
+          }
+
+          @if ((acceptError$ | async)?.code === 'ALREADY_MEMBER') {
+            <a class="invitation-button invitation-button--link" routerLink="/dashboard">Go to dashboard</a>
+          } @else {
+            <button
+              class="invitation-button"
+              type="button"
+              data-testid="accept-button"
+              (click)="onAcceptInvitation()"
+              [disabled]="accepting$ | async"
+            >
+              @if (accepting$ | async) {
+                Accepting...
+              } @else if ((acceptError$ | async)?.retryable) {
+                Try again
+              } @else {
+                Accept Invitation
+              }
+            </button>
+          }
         }
 
         @if (context.authenticated && !context.emailMatches) {
@@ -107,10 +136,14 @@
             </p>
           </div>
 
-          <div class="alert alert-error">
+          <div class="alert alert-error" role="alert">
             <span class="material-icons-outlined alert-icon">error_outline</span>
             <span class="alert-text">Please sign in with the invited account to continue.</span>
           </div>
+
+          <button class="invitation-button" type="button" data-testid="switch-account" (click)="onSwitchAccount()">
+            Sign in as {{ context.email }}
+          </button>
         }
       </div>
     }

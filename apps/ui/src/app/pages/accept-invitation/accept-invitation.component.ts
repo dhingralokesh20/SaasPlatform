@@ -1,9 +1,13 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { InvitationState } from '../../state/invitation.state';
+
+// Outcomes where the user is (or already was) a member: offer the dashboard.
+const MEMBER_CODES = new Set(['INVITATION_ALREADY_ACCEPTED', 'ALREADY_MEMBER']);
 
 @Component({
   selector: 'app-accept-invitation',
@@ -14,6 +18,7 @@ import { InvitationState } from '../../state/invitation.state';
 })
 export class AcceptInvitationComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly invitationState = inject(InvitationState);
 
   protected readonly loading$ = this.invitationState.loading$;
@@ -23,17 +28,34 @@ export class AcceptInvitationComponent implements OnInit {
   protected readonly checkingUser$ = this.invitationState.checkingUser$;
   protected readonly checkUserError$ = this.invitationState.checkUserError$;
 
+  protected readonly accepting$ = this.invitationState.accepting$;
+  protected readonly acceptError$ = this.invitationState.acceptError$;
+
   protected missingToken = false;
 
   ngOnInit(): void {
-    const token = this.route.snapshot.queryParamMap.get('token');
+    // The component is reused when navigating between invitation links, so
+    // react to every token change rather than reading the snapshot once.
+    this.route.queryParamMap
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        const token = params.get('token');
 
-    if (!token) {
-      this.missingToken = true;
-      return;
-    }
+        if (!token) {
+          this.invitationState.reset();
+          this.missingToken = true;
+          return;
+        }
 
-    this.invitationState.validateInvitation(token);
+        this.missingToken = false;
+        this.invitationState.validateInvitation(token);
+      });
+
+    this.destroyRef.onDestroy(() => this.invitationState.reset());
+  }
+
+  protected isMemberOutcome(code: string | null): boolean {
+    return !!code && MEMBER_CODES.has(code);
   }
 
   protected onContinue(): void {
@@ -41,6 +63,10 @@ export class AcceptInvitationComponent implements OnInit {
   }
 
   protected onAcceptInvitation(): void {
-    // Placeholder: the final acceptance API is implemented in a later step.
+    this.invitationState.acceptInvitation();
+  }
+
+  protected onSwitchAccount(): void {
+    this.invitationState.switchAccount();
   }
 }

@@ -7,6 +7,7 @@ export class BaseRepository<T extends Model> {
   async findById(id: string, options?: RepositoryOptions) {
     return this.model.findByPk(id, {
       transaction: options?.transaction as Transaction,
+      lock: options?.lock,
     });
   }
 

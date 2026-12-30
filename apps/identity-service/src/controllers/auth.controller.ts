@@ -14,7 +14,7 @@ const authService = new AuthService();
 export class AuthController {
   // Platform Registration
   async register(req: Request, res: Response) {
-    const result = await authService.registerUser(req.body);
+    const result = await authService.registerUser(req.body, req.ip);
     res.cookie("accessToken", result.accessToken, ACCESS_TOKEN_COOKIE_OPTIONS);
     res.cookie(
       "refreshToken",

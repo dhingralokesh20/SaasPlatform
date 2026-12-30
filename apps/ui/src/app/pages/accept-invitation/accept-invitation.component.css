@@ -191,3 +191,9 @@
   color: var(--accent-hover);
   text-decoration: underline;
 }
+
+.invitation-button--link {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}

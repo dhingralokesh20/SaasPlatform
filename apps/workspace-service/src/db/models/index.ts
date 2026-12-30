@@ -3,6 +3,7 @@ import { PlatformUser } from "./platform-user.model";
 import { Membership } from "./membership.model";
 import { Invitation } from "./invitation.model";
 import { OutboxEvent } from "./outboxEvent.model";
+import { ProcessedEvent } from "./processed-event.model";
 // Platform User → Membership
 PlatformUser.hasMany(Membership, {
   foreignKey: "userId",
@@ -54,4 +55,11 @@ Invitation.belongsTo(Membership, {
   targetKey: "id",
   as: "inviter",
 });
-export { Organization, PlatformUser, Membership, Invitation, OutboxEvent };
+export {
+  Organization,
+  PlatformUser,
+  Membership,
+  Invitation,
+  OutboxEvent,
+  ProcessedEvent,
+};

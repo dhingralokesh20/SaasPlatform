@@ -17,7 +17,9 @@ vi.mock("../../kafka/kafka.consumer", () => ({
   connectConsumer: vi.fn(),
   disconnectConsumer: vi.fn(),
 }));
-vi.mock("../../logger", () => ({ logger: { info: vi.fn(), error: vi.fn() } }));
+vi.mock("../../logger", () => ({
+  logger: { info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 vi.mock("../../handlers/identity/otp.handler", () => ({
   handleOtpRequested: vi.fn(),
 }));
@@ -234,6 +236,43 @@ describe("notification Kafka consumers and routers", () => {
       );
     });
   }
+
+  describe("USER_REGISTERED", () => {
+    const userId = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
+    const registered = {
+      ...reset,
+      eventType: "USER_REGISTERED",
+      aggregateId: userId,
+      payload: {
+        userId,
+        email,
+        firstName: "Ada",
+        lastName: null,
+        status: "ACTIVE",
+      },
+    };
+
+    it("acknowledges the event on identity.events without side effects", async () => {
+      await expect(deliver("identity", encode(registered))).resolves.toBeUndefined();
+      expect(createRetryJobMock).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(handleOtpRequested).not.toHaveBeenCalled();
+      expect(handlePasswordResetRequested).not.toHaveBeenCalled();
+      expect(handleInvitationCreated).not.toHaveBeenCalled();
+    });
+
+    it("still persists a malformed USER_REGISTERED as permanent", async () => {
+      const value = encode({ ...registered, payload: { ...registered.payload, userId: "x" } });
+      await expect(deliver("identity", value)).resolves.toBeUndefined();
+      expectPersisted("identity", value, true, "invalid_event");
+    });
+
+    it("still treats USER_REGISTERED on workspace.events as an unsupported route", async () => {
+      const value = encode(registered);
+      await expect(deliver("workspace", value)).resolves.toBeUndefined();
+      expectPersisted("workspace", value, true, "unsupported_route");
+    });
+  });
 
   it("persists legacy plaintext OTPs as permanent failures without routing", async () => {
     const payload = { email, year: "2026", otp: "123456" };

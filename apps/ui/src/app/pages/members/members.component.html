@@ -1,4 +1,183 @@
-<section class="page">
+<section class="page members">
   <h2 class="page-title">Members</h2>
-  <p class="page-description">Members page placeholder.</p>
+  <p class="page-description">Invite people to your organization and manage pending invitations.</p>
+
+  <!-- Organization selection -->
+  @if (organizationsLoading()) {
+    <p class="muted" role="status">Loading organizations...</p>
+  } @else if (organizationsError(); as error) {
+    <div class="notice notice--error" role="alert">
+      {{ error }}
+      <button type="button" class="link-button" (click)="loadOrganizations()">Retry</button>
+    </div>
+  } @else if (organizations().length === 0) {
+    <div class="empty-state" data-testid="no-organizations">
+      You are not an active member of any organization yet.
+    </div>
+  } @else {
+    <div class="field">
+      <label class="field-label" for="organization">Organization</label>
+      <select
+        id="organization"
+        class="select"
+        [ngModel]="selectedOrganizationId()"
+        (ngModelChange)="selectOrganization($event)"
+      >
+        @for (org of organizations(); track org.id) {
+          <option [value]="org.id">{{ org.name }}</option>
+        }
+      </select>
+    </div>
+
+    <!-- Invite form -->
+    <form class="card" (ngSubmit)="submitInvitations()">
+      <h3 class="card-title">Invite people</h3>
+
+      <div class="field">
+        <label class="field-label" for="emails">
+          Email addresses <span class="muted">(up to {{ maxRecipients }}, separated by commas or new lines)</span>
+        </label>
+        <textarea
+          id="emails"
+          name="emails"
+          class="textarea"
+          rows="3"
+          placeholder="alice@example.com, bob@example.com"
+          [ngModel]="emailsInput()"
+          (ngModelChange)="onEmailsInput($event)"
+          [disabled]="submitting()"
+        ></textarea>
+        <p class="hint">
+          {{ recipients().length }} recipient{{ recipients().length === 1 ? '' : 's' }}
+        </p>
+
+        @if (tooManyRecipients()) {
+          <p class="field-error" role="alert">
+            You can invite at most {{ maxRecipients }} people at a time.
+          </p>
+        }
+        @if (invalidRecipients().length > 0) {
+          <p class="field-error" role="alert">
+            Not valid email addresses: {{ invalidRecipients().join(', ') }}
+          </p>
+        }
+      </div>
+
+      @if (submitError(); as error) {
+        <div class="notice notice--error" role="alert">{{ error }}</div>
+      }
+
+      @if (recipientErrors().length > 0) {
+        <ul class="recipient-errors" data-testid="recipient-errors">
+          @for (error of recipientErrors(); track error.email) {
+            <li>
+              <strong>{{ error.email }}</strong>: {{ recipientErrorLabels[error.code] ?? error.code }}
+            </li>
+          }
+        </ul>
+      }
+
+      @if (submitSuccess(); as success) {
+        <div class="notice notice--success" role="status">{{ success }}</div>
+      }
+
+      <button class="button" type="submit" [disabled]="!canSubmit()">
+        {{ submitting() ? 'Sending...' : 'Send invitations' }}
+      </button>
+    </form>
+
+    <!-- Invitation list -->
+    <div class="card">
+      <div class="list-header">
+        <h3 class="card-title">Invitations</h3>
+        <div class="filters" role="group" aria-label="Filter by status">
+          @for (filter of statusFilters; track filter.value) {
+            <button
+              type="button"
+              class="filter"
+              [class.filter--active]="statusFilter() === filter.value"
+              [attr.aria-pressed]="statusFilter() === filter.value"
+              (click)="setStatusFilter(filter.value)"
+            >
+              {{ filter.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (rowMessage(); as message) {
+        <div class="notice" [class.notice--error]="message.error" [class.notice--success]="!message.error" role="status">
+          {{ message.text }}
+        </div>
+      }
+
+      @if (listLoading()) {
+        <p class="muted" role="status">Loading invitations...</p>
+      } @else if (listError(); as error) {
+        <div class="notice notice--error" role="alert">
+          {{ error }}
+          <button type="button" class="link-button" (click)="loadInvitations()">Retry</button>
+        </div>
+      } @else if (invitations().length === 0) {
+        <div class="empty-state" data-testid="no-invitations">No invitations found.</div>
+      } @else {
+        <div class="table-wrapper">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Email</th>
+                <th scope="col">Status</th>
+                <th scope="col">Sent</th>
+                <th scope="col">Expires</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (invitation of invitations(); track invitation.id) {
+                <tr>
+                  <td>{{ invitation.email }}</td>
+                  <td>
+                    <span class="status status--{{ invitation.status.toLowerCase() }}">
+                      {{ invitation.status }}
+                    </span>
+                  </td>
+                  <td>{{ invitation.lastSentAt | date: 'medium' }}</td>
+                  <td>{{ invitation.expiresAt | date: 'medium' }}</td>
+                  <td class="actions">
+                    @if (invitation.status === 'PENDING') {
+                      <button
+                        type="button"
+                        class="link-button"
+                        [disabled]="isBusy(invitation.id)"
+                        (click)="resend(invitation)"
+                      >
+                        Resend
+                      </button>
+                      <button
+                        type="button"
+                        class="link-button link-button--danger"
+                        [disabled]="isBusy(invitation.id)"
+                        (click)="revoke(invitation)"
+                      >
+                        Revoke
+                      </button>
+                    } @else if (invitation.status === 'EXPIRED' || invitation.status === 'REVOKED') {
+                      <button
+                        type="button"
+                        class="link-button"
+                        [disabled]="isBusy(invitation.id)"
+                        (click)="reinvite(invitation)"
+                      >
+                        Re-invite
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  }
 </section>

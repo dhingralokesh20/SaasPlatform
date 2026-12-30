@@ -25,6 +25,9 @@ export class Invitation extends Model<
   declare tokenHash: string;
   declare expiresAt: Date;
   declare acceptedAt: Date | null;
+  declare revokedAt: CreationOptional<Date | null>;
+  declare lastSentAt: CreationOptional<Date | null>;
+  declare resendCount: CreationOptional<number>;
 
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -87,6 +90,22 @@ Invitation.init(
     acceptedAt: {
       type: DataTypes.DATE,
       allowNull: true,
+    },
+
+    revokedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
+    lastSentAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
+    resendCount: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 0,
     },
 
     createdAt: {

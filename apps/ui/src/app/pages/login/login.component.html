@@ -80,6 +80,11 @@
           <h1 class="auth-title">Welcome back</h1>
           <p class="auth-subtitle">Sign in to continue to your workspace.</p>
         }
+        @if (!showOtpChallenge && fromInvitation) {
+          <p class="auth-subtitle" data-testid="invitation-notice">
+            Sign in to review and accept your invitation.
+          </p>
+        }
       </header>
 
       <!-- Step 1: Email and Password Form -->
@@ -176,6 +181,11 @@
             </span>
           </button>
         </form>
+
+        <p class="auth-footer">
+          Don't have an account?
+          <a class="auth-link" routerLink="/register" queryParamsHandling="preserve">Create one</a>
+        </p>
       }
 
       <!-- Step 2: Modern OTP Verification Section -->

@@ -52,16 +52,20 @@ export class AuthState {
     this.initializedSubject.next(true);
   }
 
-  logout(): void {
+  /**
+   * @param redirectUrl where to go afterwards; account switching from an
+   * invitation passes a login URL that carries the invitation context.
+   */
+  logout(redirectUrl: string = '/login'): void {
     this.authService.logout().subscribe({
       next: () => {
         this.clear();
-        this.router.navigateByUrl('/login', { replaceUrl: true });
+        this.router.navigateByUrl(redirectUrl, { replaceUrl: true });
       },
       error: () => {
         // Even if backend logout fails, clear local state.
         this.clear();
-        this.router.navigateByUrl('/login', { replaceUrl: true });
+        this.router.navigateByUrl(redirectUrl, { replaceUrl: true });
       },
     });
   }

@@ -1,8 +1,11 @@
 import { Request, Response } from "express";
 import { HttpSuccessStatusCode } from "../errors/SuccessConfig";
 import { InvitationService } from "../services/invitation.service";
+import { InvitationStatusFilter } from "../repositories/invitation.repository";
 
 const invitationService = new InvitationService();
+
+type InvitationParams = { organizationId: string; invitationId: string };
 
 export class InvitationController {
   async createInvitations(
@@ -22,6 +25,52 @@ export class InvitationController {
     return res.status(HttpSuccessStatusCode.CREATED).json({
       success: true,
       data: invitations,
+    });
+  }
+
+  async listInvitations(
+    req: Request<
+      { organizationId: string },
+      unknown,
+      unknown,
+      { status?: InvitationStatusFilter; limit: number; offset: number }
+    >,
+    res: Response,
+  ) {
+    const result = await invitationService.listInvitations({
+      organizationId: req.params.organizationId,
+      status: req.query.status,
+      limit: req.query.limit,
+      offset: req.query.offset,
+    });
+
+    return res.status(HttpSuccessStatusCode.SUCCESS).json({
+      success: true,
+      data: result,
+    });
+  }
+
+  async revokeInvitation(req: Request<InvitationParams>, res: Response) {
+    const invitation = await invitationService.revokeInvitation({
+      organizationId: req.params.organizationId,
+      invitationId: req.params.invitationId,
+    });
+
+    return res.status(HttpSuccessStatusCode.SUCCESS).json({
+      success: true,
+      data: invitation,
+    });
+  }
+
+  async resendInvitation(req: Request<InvitationParams>, res: Response) {
+    const invitation = await invitationService.resendInvitation({
+      organizationId: req.params.organizationId,
+      invitationId: req.params.invitationId,
+    });
+
+    return res.status(HttpSuccessStatusCode.SUCCESS).json({
+      success: true,
+      data: invitation,
     });
   }
 

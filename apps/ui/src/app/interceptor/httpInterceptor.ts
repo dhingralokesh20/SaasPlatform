@@ -59,7 +59,14 @@ export const httpInterceptor: HttpInterceptorFn = (req, next) => {
           console.log('REFRESH FAILED:', refreshError);
 
           if (!publicRoutes.some((route) => router.url.startsWith(route))) {
-            router.navigate(['/login'], { replaceUrl: true });
+            // Keep the current page (e.g. an invitation link) so the user
+            // returns to it after signing in again.
+            const returnTo = router.url && router.url !== '/' ? router.url : null;
+
+            router.navigate(['/login'], {
+              replaceUrl: true,
+              queryParams: returnTo ? { returnTo } : {},
+            });
           }
 
           return throwError(() => refreshError);

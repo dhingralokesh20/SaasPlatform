@@ -29,6 +29,20 @@ export const ErrorMessage = {
   INVITATION_EMAIL_MISMATCH:
     "This invitation was sent to a different email address.",
   ALREADY_MEMBER: "You are already a member of this organization.",
+  USER_PROJECTION_UNAVAILABLE:
+    "Please try again in a few moments. If the issue persists, please contact your administrator.",
+  INVITATION_REVOKED: "This invitation has been revoked.",
+  INVITATION_ALREADY_ACCEPTED: "This invitation has already been accepted.",
+  INVITATION_NOT_PENDING: "Only pending invitations can be changed.",
+  INVITATION_CONFLICT:
+    "The invitation was changed by another request. Please refresh and try again.",
+  INVITATION_RESEND_COOLDOWN: "Please wait before resending this invitation.",
+  INVITATION_RESEND_LIMIT_REACHED:
+    "This invitation has been resent too many times. Revoke it and send a new invitation.",
+  ORGANIZATION_INACTIVE: "This organization is no longer active.",
+  MEMBERSHIP_SUSPENDED:
+    "Your membership in this organization is suspended. Please contact an organization administrator.",
+  RATE_LIMIT_EXCEEDED: "Too many requests. Please try again later.",
 };
 
 export const ErrorCode = {
@@ -46,6 +60,16 @@ export const ErrorCode = {
   INVITATION_EXPIRED: "INVITATION_EXPIRED",
   INVITATION_EMAIL_MISMATCH: "INVITATION_EMAIL_MISMATCH",
   ALREADY_MEMBER: "ALREADY_MEMBER",
+  USER_PROJECTION_UNAVAILABLE: "USER_PROJECTION_UNAVAILABLE",
+  INVITATION_REVOKED: "INVITATION_REVOKED",
+  INVITATION_ALREADY_ACCEPTED: "INVITATION_ALREADY_ACCEPTED",
+  INVITATION_NOT_PENDING: "INVITATION_NOT_PENDING",
+  INVITATION_CONFLICT: "INVITATION_CONFLICT",
+  INVITATION_RESEND_COOLDOWN: "INVITATION_RESEND_COOLDOWN",
+  INVITATION_RESEND_LIMIT_REACHED: "INVITATION_RESEND_LIMIT_REACHED",
+  ORGANIZATION_INACTIVE: "ORGANIZATION_INACTIVE",
+  MEMBERSHIP_SUSPENDED: "MEMBERSHIP_SUSPENDED",
+  RATE_LIMIT_EXCEEDED: "RATE_LIMIT_EXCEEDED",
 };
 
 export const UnauthorizedError = {
@@ -124,4 +148,64 @@ export const AlreadyMemberError = {
   message: ErrorMessage.ALREADY_MEMBER,
   statusCode: HttpErrorStatusCode.CONFLICT,
   code: ErrorCode.ALREADY_MEMBER,
+};
+
+export const UserProjectionUnavailableError = {
+  message: ErrorMessage.USER_PROJECTION_UNAVAILABLE,
+  statusCode: HttpErrorStatusCode.CONFLICT,
+  code: ErrorCode.USER_PROJECTION_UNAVAILABLE,
+};
+
+export const InvitationRevokedError = {
+  message: ErrorMessage.INVITATION_REVOKED,
+  statusCode: HttpErrorStatusCode.GONE,
+  code: ErrorCode.INVITATION_REVOKED,
+};
+
+export const InvitationAlreadyAcceptedError = {
+  message: ErrorMessage.INVITATION_ALREADY_ACCEPTED,
+  statusCode: HttpErrorStatusCode.CONFLICT,
+  code: ErrorCode.INVITATION_ALREADY_ACCEPTED,
+};
+
+export const InvitationNotPendingError = {
+  message: ErrorMessage.INVITATION_NOT_PENDING,
+  statusCode: HttpErrorStatusCode.CONFLICT,
+  code: ErrorCode.INVITATION_NOT_PENDING,
+};
+
+export const InvitationConflictError = {
+  message: ErrorMessage.INVITATION_CONFLICT,
+  statusCode: HttpErrorStatusCode.CONFLICT,
+  code: ErrorCode.INVITATION_CONFLICT,
+};
+
+export const InvitationResendCooldownError = {
+  message: ErrorMessage.INVITATION_RESEND_COOLDOWN,
+  statusCode: HttpErrorStatusCode.TOO_MANY_REQUESTS,
+  code: ErrorCode.INVITATION_RESEND_COOLDOWN,
+};
+
+export const InvitationResendLimitReachedError = {
+  message: ErrorMessage.INVITATION_RESEND_LIMIT_REACHED,
+  statusCode: HttpErrorStatusCode.TOO_MANY_REQUESTS,
+  code: ErrorCode.INVITATION_RESEND_LIMIT_REACHED,
+};
+
+export const OrganizationInactiveError = {
+  message: ErrorMessage.ORGANIZATION_INACTIVE,
+  statusCode: HttpErrorStatusCode.FORBIDDEN,
+  code: ErrorCode.ORGANIZATION_INACTIVE,
+};
+
+export const MembershipSuspendedError = {
+  message: ErrorMessage.MEMBERSHIP_SUSPENDED,
+  statusCode: HttpErrorStatusCode.FORBIDDEN,
+  code: ErrorCode.MEMBERSHIP_SUSPENDED,
+};
+
+export const RateLimitExceededError = {
+  message: ErrorMessage.RATE_LIMIT_EXCEEDED,
+  statusCode: HttpErrorStatusCode.TOO_MANY_REQUESTS,
+  code: ErrorCode.RATE_LIMIT_EXCEEDED,
 };

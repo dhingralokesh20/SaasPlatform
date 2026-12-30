@@ -17,7 +17,7 @@ export class UserController {
   async checkUser(req: Request, res: Response) {
     const { email } = req.body;
 
-    const result = await userService.checkUserExists(email as string);
+    const result = await userService.checkUserExists(email as string, req.ip);
 
     return res.status(HttpSuccessStatusCode.SUCCESS).json({
       success: true,
