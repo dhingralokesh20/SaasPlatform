@@ -84,7 +84,7 @@ invitation by id.
 |---|---|---|
 | `POST /invitation/:organizationId/create` | Create 1–20 invitations, all-or-nothing | 20 / hour |
 | `GET /invitation/:organizationId/list?status=&limit=&offset=` | List invitations (`status`: PENDING, ACCEPTED, EXPIRED, REVOKED; `limit` ≤100) | — |
-| `POST /invitation/:organizationId/:invitationId/revoke` | PENDING → REVOKED (repeat is a no-op) | 60 / 15 min |
+| `POST /invitation/:organizationId/:invitationId/revoke` | PENDING → REVOKED (repeat is a no-op). An expired invitation is recorded as EXPIRED and returns 410 `INVITATION_EXPIRED`; it is never revoked. | 60 / 15 min |
 | `POST /invitation/:organizationId/:invitationId/resend` | New token and expiry, plus a new email | 60 / 15 min |
 | `GET /invitation/accept-context?token=` | Read-only context (optional auth) | 60 / 15 min (per user or IP) |
 | `POST /invitation/accept` `{ token }` | Accept as the authenticated user | 10 / 15 min |
@@ -152,9 +152,31 @@ When validation fails, nothing is consumed or created.
 
 ## 3. Concurrency guarantees
 
+### Lock order
+
+Every invitation mutation (create, accept, revoke, resend) takes its locks in
+the same order:
+
+1. Recipient advisory locks: `pg_advisory_xact_lock` on a 64-bit SHA-256
+   key of `(organizationId, email)`, one statement per key, in ascending key
+   order. They are released at commit or rollback.
+2. Invitation rows (`FOR UPDATE`).
+3. Organization row (`FOR SHARE`).
+4. Membership rows: the sender's `FOR SHARE`, the recipient's `FOR UPDATE`.
+
+All business checks run inside the transaction after these locks are held:
+recipient validation, the sender's active membership, the organization
+status and the platform-user status. A concurrent mutation for the same
+recipient therefore always sees committed state. Accept, revoke and resend
+read the invitation once without a lock to learn its recipient, take the
+recipient lock, and then re-read it `FOR UPDATE`.
+
 | Race | Protection |
 |---|---|
-| Two creates for the same recipient | Partial unique index `unique_pending_invitation_organization_email` (`WHERE status = 'PENDING'`). The loser rolls back its whole batch and gets `ALREADY_INVITED`. |
+| Create vs. accept for the same recipient | Recipient advisory lock. Creation waits for the accept to commit, then re-validates and reports `ALREADY_MEMBER`. |
+| Overlapping bulk creates (`[a, b]` vs. `[b, a]`) | All recipient locks are taken in global key order before any row is written, so the requests queue instead of deadlocking. |
+| Sender suspended or organization disabled after the middleware check | Re-checked inside the transaction (`ORGANIZATION_MEMBERSHIP_NOT_FOUND` 403, `ORGANIZATION_INACTIVE` 403, `PLATFORM_USER_INACTIVE` 403). |
+| Two creates for the same recipient | Recipient lock plus in-transaction validation (`ALREADY_INVITED`). The partial unique index `unique_pending_invitation_organization_email` (`WHERE status = 'PENDING'`) is the backstop for writers that do not take the lock. |
 | Lapsed PENDING blocking a re-invite | Lapsed rows are set to EXPIRED inside the create transaction, before the insert. |
 | Double accept | `SELECT ... FOR UPDATE` on the invitation. The second request sees ACCEPTED and returns `alreadyAccepted: true`. |
 | Accept vs. revoke/resend | Same invitation row lock. Accept after a resend fails because the old token hash no longer exists. |
@@ -222,5 +244,9 @@ These are deliberate MVP choices. Product should confirm or revise them.
   and profile or email changes in Identity do not reach `platform_users` (out
   of scope), so a suspended Identity account can still pass Workspace's
   projection check.
+- **Rate limits are atomic.** Workspace and Identity counters use one Lua
+  script that runs `INCR` and sets the TTL whenever the key has none. This also
+  recovers counters left without a TTL by the earlier INCR-then-EXPIRE code;
+  such a counter keeps its count and expires after one window.
 - **Rate limits fail closed.** If Redis is unavailable, rate-limited routes
   return 500.

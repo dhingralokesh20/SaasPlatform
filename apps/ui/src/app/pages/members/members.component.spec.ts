@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { MembersComponent, parseRecipients } from './members.component';
 import { InvitationService } from '../../service/invitation.service';
@@ -67,7 +67,7 @@ describe('MembersComponent', () => {
   it('selects the first organization and lists its invitations', () => {
     const { fixture } = create();
 
-    expect(service.listInvitations).toHaveBeenCalledWith('org-1', undefined);
+    expect(service.listInvitations).toHaveBeenCalledWith('org-1', undefined, { limit: 20, offset: 0 });
     expect(fixture.nativeElement.textContent).toContain('bob@acme.test');
   });
 
@@ -134,5 +134,125 @@ describe('MembersComponent', () => {
     const { fixture } = create();
 
     expect(fixture.nativeElement.querySelector('[data-testid="no-invitations"]')).not.toBeNull();
+  });
+
+  describe('pagination', () => {
+    const page = (offset: number, total: number, count = 20) => ({
+      success: true,
+      data: {
+        items: Array.from({ length: count }, (_, i) => ({ ...pending, id: `inv-${offset + i}` })),
+        total,
+        limit: 20,
+        offset,
+      },
+    });
+
+    it('pages through the backend with limit/offset and shows the range', () => {
+      service.listInvitations.mockImplementation((_org, _status, { offset }) =>
+        of(page(offset, 45, offset === 40 ? 5 : 20)),
+      );
+      const { fixture, component } = create();
+      const pager = () => fixture.nativeElement.querySelector('[data-testid="pager"]').textContent;
+
+      expect(pager()).toContain('Showing 1–20 of 45');
+      expect(component.hasPreviousPage()).toBe(false);
+
+      component.nextPage();
+      component.nextPage();
+      fixture.detectChanges();
+
+      expect(service.listInvitations).toHaveBeenLastCalledWith('org-1', undefined, { limit: 20, offset: 40 });
+      expect(pager()).toContain('Showing 41–45 of 45');
+      expect(component.hasNextPage()).toBe(false);
+
+      component.previousPage();
+      expect(service.listInvitations).toHaveBeenLastCalledWith('org-1', undefined, { limit: 20, offset: 20 });
+    });
+
+    it('returns to the first page when the filter changes', () => {
+      service.listInvitations.mockImplementation((_org, _status, { offset }) => of(page(offset, 45)));
+      const { component } = create();
+      component.nextPage();
+
+      component.setStatusFilter('PENDING');
+
+      expect(service.listInvitations).toHaveBeenLastCalledWith('org-1', 'PENDING', { limit: 20, offset: 0 });
+    });
+
+    it('steps back when a mutation empties the current page', () => {
+      service.listInvitations.mockImplementation((_org, _status, { offset }) => of(page(offset, 21, offset === 20 ? 1 : 20)));
+      const { component } = create();
+      component.nextPage();
+
+      // The only row on page 2 was revoked: page 2 is now empty.
+      service.listInvitations.mockImplementation((_org, _status, { offset }) =>
+        of(offset === 20 ? page(20, 20, 0) : page(0, 20)),
+      );
+      service.revokeInvitation.mockReturnValue(of({ success: true, data: pending }));
+      component.revoke({ ...pending, id: 'inv-20' });
+
+      expect(service.listInvitations).toHaveBeenLastCalledWith('org-1', undefined, { limit: 20, offset: 0 });
+      expect(component.offset()).toBe(0);
+    });
+  });
+
+  describe('organization switches', () => {
+    beforeEach(() => {
+      service.listOrganizations.mockReturnValue(
+        of({
+          success: true,
+          data: [
+            { id: 'org-1', name: 'Acme', slug: 'acme', status: 'ACTIVE' },
+            { id: 'org-2', name: 'Beta', slug: 'beta', status: 'ACTIVE' },
+          ],
+        }),
+      );
+    });
+
+    it('discards the unsent email draft', () => {
+      const { component } = create();
+      component.onEmailsInput('secret-recipient@acme.test');
+
+      component.selectOrganization('org-2');
+
+      expect(component.emailsInput()).toBe('');
+    });
+
+    it('ignores a row mutation response that arrives after switching', () => {
+      const { component } = create();
+      const response = new Subject<unknown>();
+      service.resendInvitation.mockReturnValue(response);
+
+      component.resend(pending);
+      expect(component.isBusy(pending.id)).toBe(true);
+
+      component.selectOrganization('org-2');
+      const listCalls = service.listInvitations.mock.calls.length;
+      response.next({ success: true, data: pending });
+
+      expect(component.rowMessage()).toBeNull();
+      expect(component.isBusy(pending.id)).toBe(false);
+      expect(service.listInvitations.mock.calls.length).toBe(listCalls);
+      expect(service.listInvitations).toHaveBeenLastCalledWith('org-2', undefined, { limit: 20, offset: 0 });
+    });
+
+    it('does not let a stale create response clear the new draft or show success', () => {
+      const { component } = create();
+      const response = new Subject<unknown>();
+      service.createInvitations.mockReturnValue(response);
+
+      component.onEmailsInput('old@acme.test');
+      component.submitInvitations();
+      component.selectOrganization('org-2');
+      component.onEmailsInput('new@beta.test');
+
+      response.next({ success: true, data: { total: 1, invited: 1, skipped: 0, results: [] } });
+      response.error({ error: { code: 'INVITATION_VALIDATION_FAILED', data: { errors: [{ email: 'old@acme.test', code: 'ALREADY_INVITED' }] } } });
+
+      expect(component.emailsInput()).toBe('new@beta.test');
+      expect(component.submitSuccess()).toBeNull();
+      expect(component.recipientErrors()).toEqual([]);
+      expect(component.submitting()).toBe(false);
+    });
   });
 });

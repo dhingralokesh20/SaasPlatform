@@ -80,6 +80,45 @@ describe('LoginComponent invitation context', () => {
     }
   });
 
+  it('offers registration only with a complete invitation context', () => {
+    const plain = create({});
+    expect(plain.fixture.nativeElement.querySelector('[data-testid="register-link"]')).toBeNull();
+    expect(plain.fixture.nativeElement.querySelector('a[href^="/register"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const noEmail = create({ returnTo });
+    expect(noEmail.fixture.nativeElement.querySelector('a[href^="/register"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const invited = create({ returnTo, email: 'bob@acme.test' });
+    const link: HTMLAnchorElement = invited.fixture.nativeElement.querySelector('a[href^="/register"]');
+    const params = new URL(link.getAttribute('href')!, 'http://app.test').searchParams;
+    expect(params.get('email')).toBe('bob@acme.test');
+    expect(params.get('returnTo')).toBe(returnTo);
+  });
+
+  it('never logs credentials, OTPs or authentication responses', () => {
+    vi.useFakeTimers();
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    );
+    try {
+      const { component } = create({ returnTo, email: 'bob@acme.test' });
+      authService.login.mockReturnValue(of({ data: { requiresMfa: true, challengeId: 'challenge-secret' } }));
+      authService.verifyMFA.mockReturnValue(of({ data: { id: 'u1', email: 'bob@acme.test' } }));
+
+      component.form.controls.password.setValue('P@ssw0rd!');
+      component.onSubmit();
+      component.onVerifyOtp('482915');
+      vi.advanceTimersByTime(1000);
+
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores an external returnTo', () => {
     const { component, router } = create({ returnTo: 'https://evil.test/phish' });
     authService.login.mockReturnValue(of({ data: { requiresMfa: false } }));

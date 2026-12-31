@@ -23,6 +23,8 @@ const db = vi.hoisted(() => {
     releases: Array<() => void>;
     // Rows this transaction already updated to EXPIRED (visible to itself).
     expired: Set<string>;
+    // Locks held by this transaction; PostgreSQL locks are reentrant.
+    held: Set<string>;
   };
 
   const tables = {
@@ -34,7 +36,16 @@ const db = vi.hoisted(() => {
   const outbox: Row[] = [];
   const rowLocks = new Map<string, Promise<void>>();
   const keyLocks = new Map<string, Promise<void>>();
-  const failures: { outboxAfter?: number; invitationSave?: boolean } = {};
+  const advisoryLocks = new Map<string, Promise<void>>();
+  const lockOrder: string[] = [];
+  const failures: {
+    outboxAfter?: number;
+    invitationSave?: boolean;
+    // Pauses an invitation save (i.e. a transaction just before commit).
+    invitationSaveGate?: Promise<void>;
+  } = {};
+  // Set by the repository mock factory to the real key ordering.
+  const sorting: { keys?: (organizationId: string, emails: string[]) => string[] } = {};
   let ids = 0;
   let txIds = 0;
 
@@ -48,6 +59,10 @@ const db = vi.hoisted(() => {
   };
 
   const lockOn = async (map: Map<string, Promise<void>>, key: string, tx: Tx) => {
+    const kind = map === advisoryLocks ? "advisory" : map === rowLocks ? "row" : "key";
+    const heldKey = `${kind}:${key}`;
+    if (tx.held.has(heldKey)) return;
+    tx.held.add(heldKey);
     const previous = map.get(key) ?? Promise.resolve();
     let release!: () => void;
     const mine = new Promise<void>((resolve) => (release = resolve));
@@ -64,6 +79,9 @@ const db = vi.hoisted(() => {
         await tick();
         if (failures.invitationSave && tables.invitations.has(row.id)) {
           throw new Error("invitation save failed");
+        }
+        if (failures.invitationSaveGate && tables.invitations.has(row.id)) {
+          await failures.invitationSaveGate;
         }
         const { save: _save, ...changes } = copy;
         stage(transaction, () => Object.assign(row, changes, { updatedAt: new Date() }));
@@ -95,12 +113,17 @@ const db = vi.hoisted(() => {
     tables,
     outbox,
     failures,
+    sorting,
+    lockOrder,
     uuid,
     reset() {
       Object.values(tables).forEach((table) => table.clear());
       outbox.length = 0;
       rowLocks.clear();
       keyLocks.clear();
+      advisoryLocks.clear();
+      lockOrder.length = 0;
+      delete failures.invitationSaveGate;
       delete failures.outboxAfter;
       delete failures.invitationSave;
     },
@@ -113,6 +136,7 @@ const db = vi.hoisted(() => {
           staged: [],
           releases: [],
           expired: new Set(),
+          held: new Set(),
         };
         try {
           const result = await callback(tx);
@@ -126,6 +150,15 @@ const db = vi.hoisted(() => {
     },
 
     invitationRepository: {
+      lockRecipients: vi.fn(
+        async (organizationId: string, emails: string[], options: { transaction: Tx }) => {
+          for (const key of sorting.keys!(organizationId, emails)) {
+            await tick();
+            lockOrder.push(key);
+            await lockOn(advisoryLocks, key, options.transaction);
+          }
+        },
+      ),
       createInvitation: vi.fn(async (data: Row, options: { transaction: Tx }) => {
         await tick();
         const tx = options.transaction;
@@ -219,6 +252,9 @@ const db = vi.hoisted(() => {
     },
 
     membershipRepository: {
+      findById: vi.fn((id: string, options?: { transaction?: Tx; lock?: string }) =>
+        read(tables.memberships, (row) => row.id === id, options),
+      ),
       findMembershipsByEmailsAndOrganization: vi.fn(
         async (emails: string[], organizationId: string) => {
           await tick();
@@ -286,9 +322,12 @@ const db = vi.hoisted(() => {
 
 vi.mock("../../db/sequelize", () => ({ sequelize: db.sequelize }));
 vi.mock("../../db/models", () => ({ Invitation: class {} }));
-vi.mock("../../repositories/invitation.repository", () => ({
-  invitationRepository: db.invitationRepository,
-}));
+vi.mock("../../repositories/invitation.repository", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../repositories/invitation.repository")>();
+  // The fake acquires advisory locks in the real repository's global order.
+  db.sorting.keys = actual.sortedRecipientLockKeys;
+  return { ...actual, invitationRepository: db.invitationRepository };
+});
 vi.mock("../../repositories/membership.repository", () => ({
   membershipRepository: db.membershipRepository,
 }));
@@ -336,8 +375,11 @@ const invite = (emails: string[], organizationId = ORG) =>
     organizationId,
     emails,
     invitedBy: adminMembershipId,
+    invitedByUserId: ADMIN.userId,
     invitedByEmail: ADMIN.email,
   });
+
+const adminActor = () => ({ membershipId: adminMembershipId, userId: ADMIN.userId });
 
 // Raw tokens only exist in the invitation URL of the outbox event.
 const tokenFromEvent = (index = db.outbox.length - 1) =>
@@ -563,7 +605,7 @@ describe("acceptInvitation", () => {
 
     it("rejects a revoked invitation", async () => {
       const { invitationId, token } = await inviteBob();
-      await service.revokeInvitation({ organizationId: ORG, invitationId });
+      await service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() });
 
       await expect(accept(token)).rejects.toMatchObject({ code: "INVITATION_REVOKED", statusCode: 410 });
       expect(membershipsOf(BOB.userId)).toHaveLength(0);
@@ -667,9 +709,9 @@ describe("revokeInvitation", () => {
   it("revokes a pending invitation and is idempotent", async () => {
     const { invitationId } = await inviteBob();
 
-    const revoked = await service.revokeInvitation({ organizationId: ORG, invitationId });
+    const revoked = await service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() });
     expect(revoked).toMatchObject({ status: "REVOKED", revokedAt: expect.any(Date) });
-    await expect(service.revokeInvitation({ organizationId: ORG, invitationId })).resolves.toMatchObject({
+    await expect(service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).resolves.toMatchObject({
       status: "REVOKED",
     });
   });
@@ -678,7 +720,7 @@ describe("revokeInvitation", () => {
     const { invitationId, token } = await inviteBob();
     await accept(token);
 
-    await expect(service.revokeInvitation({ organizationId: ORG, invitationId })).rejects.toMatchObject({
+    await expect(service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).rejects.toMatchObject({
       code: "INVITATION_NOT_PENDING",
     });
   });
@@ -687,7 +729,7 @@ describe("revokeInvitation", () => {
     const { invitationId } = await inviteBob();
 
     await expect(
-      service.revokeInvitation({ organizationId: OTHER_ORG, invitationId }),
+      service.revokeInvitation({ organizationId: OTHER_ORG, invitationId, actor: adminActor() }),
     ).rejects.toMatchObject({ code: "INVITATION_NOT_FOUND", statusCode: 404 });
     expect(invitationRow(invitationId).status).toBe("PENDING");
   });
@@ -697,7 +739,7 @@ describe("revokeInvitation", () => {
 
     const [accepted, revoked] = await Promise.allSettled([
       accept(token),
-      service.revokeInvitation({ organizationId: ORG, invitationId }),
+      service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
     ]);
 
     const finalStatus = invitationRow(invitationId).status;
@@ -721,7 +763,7 @@ describe("resendInvitation", () => {
     const { invitationId, token: oldToken } = await inviteBob();
     ageLastSend(invitationId);
 
-    const resent = await service.resendInvitation({ organizationId: ORG, invitationId });
+    const resent = await service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() });
     const newToken = tokenFromEvent();
 
     expect(resent).toMatchObject({ status: "PENDING", resendCount: 1 });
@@ -742,7 +784,7 @@ describe("resendInvitation", () => {
     ageLastSend(invitationId);
     db.failures.outboxAfter = 0;
 
-    await expect(service.resendInvitation({ organizationId: ORG, invitationId })).rejects.toThrow();
+    await expect(service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).rejects.toThrow();
     expect(invitationRow(invitationId).tokenHash).toBe(hashInvitationToken(token));
     expect(invitationRow(invitationId).resendCount).toBe(0);
   });
@@ -750,7 +792,7 @@ describe("resendInvitation", () => {
   it("enforces a cooldown between sends", async () => {
     const { invitationId } = await inviteBob();
 
-    await expect(service.resendInvitation({ organizationId: ORG, invitationId })).rejects.toMatchObject({
+    await expect(service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).rejects.toMatchObject({
       code: "INVITATION_RESEND_COOLDOWN",
       statusCode: 429,
       data: { retryAfterSeconds: expect.any(Number) },
@@ -762,8 +804,8 @@ describe("resendInvitation", () => {
     ageLastSend(invitationId);
 
     const results = await Promise.allSettled([
-      service.resendInvitation({ organizationId: ORG, invitationId }),
-      service.resendInvitation({ organizationId: ORG, invitationId }),
+      service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
+      service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
     ]);
 
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -776,7 +818,7 @@ describe("resendInvitation", () => {
     invitationRow(invitationId).resendCount = 5;
     ageLastSend(invitationId);
 
-    await expect(service.resendInvitation({ organizationId: ORG, invitationId })).rejects.toMatchObject({
+    await expect(service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).rejects.toMatchObject({
       code: "INVITATION_RESEND_LIMIT_REACHED",
     });
   });
@@ -790,7 +832,7 @@ describe("resendInvitation", () => {
     if (scenario === "revoked") invitationRow(invitationId).status = "REVOKED";
     if (scenario === "expired") invitationRow(invitationId).expiresAt = new Date(Date.now() - 1);
 
-    await expect(service.resendInvitation({ organizationId: ORG, invitationId })).rejects.toMatchObject({
+    await expect(service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() })).rejects.toMatchObject({
       code,
     });
     expect(db.outbox).toHaveLength(1);
@@ -801,7 +843,7 @@ describe("resendInvitation", () => {
     ageLastSend(invitationId);
 
     await expect(
-      service.resendInvitation({ organizationId: OTHER_ORG, invitationId }),
+      service.resendInvitation({ organizationId: OTHER_ORG, invitationId, actor: adminActor() }),
     ).rejects.toMatchObject({ code: "INVITATION_NOT_FOUND" });
   });
 });
@@ -821,6 +863,215 @@ describe("listInvitations", () => {
       status: undefined,
       limit: 50,
       offset: 0,
+    });
+  });
+});
+
+describe("review regressions", () => {
+  const deferred = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  // Fails the test instead of hanging when transactions deadlock.
+  const withinDeadline = <T,>(work: Promise<T>, ms = 2000) =>
+    Promise.race([
+      work,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("deadlock: transactions never finished")), ms),
+      ),
+    ]);
+
+  const settled = async (promise: Promise<unknown>) => {
+    let done = false;
+    promise.then(
+      () => (done = true),
+      () => (done = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return done;
+  };
+
+  const ageLastSend = (invitationId: string, seconds = 120) => {
+    invitationRow(invitationId).lastSentAt = new Date(Date.now() - seconds * 1000);
+  };
+
+  describe("1. creation vs acceptance race", () => {
+    it("revalidates inside the transaction after the accepting transaction commits", async () => {
+      const { invitationId, token } = await inviteBob();
+      const gate = deferred();
+      db.failures.invitationSaveGate = gate.promise;
+
+      // Accept holds Bob's recipient lock and is paused just before commit.
+      const accepting = accept(token);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const creating = invite([BOB.email]);
+
+      // Creation must wait for the lock instead of validating against a
+      // half-finished acceptance.
+      expect(await settled(creating)).toBe(false);
+
+      delete db.failures.invitationSaveGate;
+      gate.resolve();
+
+      await expect(accepting).resolves.toMatchObject({ alreadyAccepted: false });
+      await expect(creating).rejects.toMatchObject({
+        code: "INVITATION_VALIDATION_FAILED",
+        data: { errors: [{ email: BOB.email, code: "ALREADY_MEMBER" }] },
+      });
+      // An active member never ends up with a fresh pending invitation.
+      expect([...db.tables.invitations.values()].map((row) => row.status)).toEqual(["ACCEPTED"]);
+      expect(invitationRow(invitationId).status).toBe("ACCEPTED");
+    });
+
+    it("takes the recipient lock before the invitation row lock in accept and resend", async () => {
+      const { invitationId } = await inviteBob();
+      ageLastSend(invitationId);
+
+      const lockedReadIndex = (calls: unknown[][]) =>
+        calls.findIndex((call) => (call.at(-1) as { lock?: string } | undefined)?.lock);
+
+      vi.clearAllMocks();
+      await service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() });
+      const byId = db.invitationRepository.findByIdInOrganization.mock;
+      expect(db.invitationRepository.lockRecipients.mock.invocationCallOrder[0]).toBeLessThan(
+        byId.invocationCallOrder[lockedReadIndex(byId.calls)],
+      );
+
+      vi.clearAllMocks();
+      await accept(tokenFromEvent());
+      const byToken = db.invitationRepository.findByTokenHash.mock;
+      expect(db.invitationRepository.lockRecipients.mock.invocationCallOrder[0]).toBeLessThan(
+        byToken.invocationCallOrder[lockedReadIndex(byToken.calls)],
+      );
+    });
+  });
+
+  describe("2. overlapping bulk requests", () => {
+    it("completes [a, b] and [b, a] concurrently without deadlocking", async () => {
+      const results = await withinDeadline(
+        Promise.allSettled([
+          invite(["a@acme.test", "b@acme.test"]),
+          invite(["b@acme.test", "a@acme.test"]),
+        ]),
+      );
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      expect(rejected.reason.code).toBe("INVITATION_VALIDATION_FAILED");
+      expect(db.tables.invitations.size).toBe(2);
+    });
+
+    it("acquires each request's recipient locks once, in one global order", async () => {
+      await invite(["c@acme.test", "a@acme.test", "b@acme.test", "A@acme.test"]);
+
+      expect(db.invitationRepository.lockRecipients).toHaveBeenCalledOnce();
+      const sorted = [...db.lockOrder].sort((x, y) => (BigInt(x) < BigInt(y) ? -1 : 1));
+      expect(db.lockOrder).toEqual(sorted);
+      expect(db.lockOrder).toHaveLength(3);
+    });
+  });
+
+  describe("4. sender authorization inside the transaction", () => {
+    const run = (name: "create" | "revoke" | "resend", invitationId: string) => {
+      if (name === "create") return invite(["new@acme.test"]);
+      const args = { organizationId: ORG, invitationId, actor: adminActor() };
+      return name === "revoke" ? service.revokeInvitation(args) : service.resendInvitation(args);
+    };
+
+    it.each(["create", "revoke", "resend"] as const)(
+      "rejects %s when the sender's membership was suspended after the middleware ran",
+      async (name) => {
+        const { invitationId } = await inviteBob();
+        ageLastSend(invitationId);
+        db.outbox.length = 0;
+        db.tables.memberships.get(adminMembershipId)!.status = "SUSPENDED";
+
+        await expect(run(name, invitationId)).rejects.toMatchObject({
+          code: "ORGANIZATION_MEMBERSHIP_NOT_FOUND",
+          statusCode: 403,
+        });
+        expect(invitationRow(invitationId).status).toBe("PENDING");
+        expect(db.outbox).toHaveLength(0);
+        expect(db.tables.invitations.size).toBe(1);
+      },
+    );
+
+    it.each([
+      ["disabled organization", "ORGANIZATION_INACTIVE"],
+      ["suspended sender account", "PLATFORM_USER_INACTIVE"],
+      ["membership of another organization", "ORGANIZATION_MEMBERSHIP_NOT_FOUND"],
+    ])("rejects creation for a %s", async (scenario, code) => {
+      if (scenario === "disabled organization") db.tables.organizations.get(ORG)!.status = "DISABLED";
+      if (scenario === "suspended sender account") {
+        db.tables.platformUsers.get(ADMIN.userId)!.status = "SUSPENDED";
+      }
+      if (scenario === "membership of another organization") {
+        adminMembershipId = addMembership(ADMIN.userId, ADMIN.email, "ACTIVE", OTHER_ORG);
+      }
+
+      await expect(invite(["new@acme.test"])).rejects.toMatchObject({ code });
+      expect(db.tables.invitations.size).toBe(0);
+      expect(db.outbox).toHaveLength(0);
+    });
+  });
+
+  it("5. refuses to resend to a suspended member", async () => {
+    const { invitationId, token } = await inviteBob();
+    ageLastSend(invitationId);
+    addMembership(BOB.userId, BOB.email, "SUSPENDED");
+
+    await expect(
+      service.resendInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
+    ).rejects.toMatchObject({ code: "MEMBERSHIP_SUSPENDED", statusCode: 403 });
+    expect(db.outbox).toHaveLength(1);
+    expect(invitationRow(invitationId).tokenHash).toBe(hashInvitationToken(token));
+  });
+
+  describe("6. idempotent acceptance revalidates organization and user", () => {
+    it.each([
+      ["the organization was disabled", "ORGANIZATION_INACTIVE", 403],
+      ["the user was suspended", "PLATFORM_USER_INACTIVE", 403],
+      ["the projection disappeared", "USER_PROJECTION_UNAVAILABLE", 409],
+    ])("does not report success when %s", async (scenario, code, statusCode) => {
+      const { token } = await inviteBob();
+      await accept(token);
+
+      if (scenario === "the organization was disabled") db.tables.organizations.get(ORG)!.status = "DISABLED";
+      if (scenario === "the user was suspended") db.tables.platformUsers.get(BOB.userId)!.status = "SUSPENDED";
+      if (scenario === "the projection disappeared") db.tables.platformUsers.delete(BOB.userId);
+
+      await expect(accept(token)).rejects.toMatchObject({ code, statusCode });
+    });
+
+    it("still reports success for an active repeat", async () => {
+      const { token } = await inviteBob();
+      await accept(token);
+      await expect(accept(token)).resolves.toMatchObject({ alreadyAccepted: true });
+    });
+  });
+
+  describe("7. expired invitations are never revoked", () => {
+    it("records a lapsed pending invitation as EXPIRED and returns 410", async () => {
+      const { invitationId } = await inviteBob();
+      invitationRow(invitationId).expiresAt = new Date(Date.now() - 1);
+
+      await expect(
+        service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
+      ).rejects.toMatchObject({ code: "INVITATION_EXPIRED", statusCode: 410 });
+      expect(invitationRow(invitationId).status).toBe("EXPIRED");
+      expect(invitationRow(invitationId).revokedAt).toBeNull();
+    });
+
+    it("rejects revoking an invitation already marked EXPIRED", async () => {
+      const { invitationId } = await inviteBob();
+      invitationRow(invitationId).status = "EXPIRED";
+
+      await expect(
+        service.revokeInvitation({ organizationId: ORG, invitationId, actor: adminActor() }),
+      ).rejects.toMatchObject({ code: "INVITATION_EXPIRED" });
+      expect(invitationRow(invitationId).status).toBe("EXPIRED");
     });
   });
 });

@@ -19,6 +19,7 @@ export class InvitationController {
       organizationId,
       emails,
       invitedBy: req?.organizationMember!.id,
+      invitedByUserId: req.user!.userId,
       invitedByEmail: req.user!.email,
     });
 
@@ -54,6 +55,10 @@ export class InvitationController {
     const invitation = await invitationService.revokeInvitation({
       organizationId: req.params.organizationId,
       invitationId: req.params.invitationId,
+      actor: {
+        membershipId: req.organizationMember!.id,
+        userId: req.user!.userId,
+      },
     });
 
     return res.status(HttpSuccessStatusCode.SUCCESS).json({
@@ -66,6 +71,10 @@ export class InvitationController {
     const invitation = await invitationService.resendInvitation({
       organizationId: req.params.organizationId,
       invitationId: req.params.invitationId,
+      actor: {
+        membershipId: req.organizationMember!.id,
+        userId: req.user!.userId,
+      },
     });
 
     return res.status(HttpSuccessStatusCode.SUCCESS).json({

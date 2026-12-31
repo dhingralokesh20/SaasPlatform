@@ -177,6 +177,18 @@
             </tbody>
           </table>
         </div>
+
+        <div class="pager" data-testid="pager">
+          <span class="muted">Showing {{ pageStart() }}–{{ pageEnd() }} of {{ total() }}</span>
+          <div class="pager-buttons">
+            <button type="button" class="filter" data-testid="previous-page" [disabled]="!hasPreviousPage()" (click)="previousPage()">
+              Previous
+            </button>
+            <button type="button" class="filter" data-testid="next-page" [disabled]="!hasNextPage()" (click)="nextPage()">
+              Next
+            </button>
+          </div>
+        </div>
       }
     </div>
   }

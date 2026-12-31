@@ -87,7 +87,6 @@ export class ResetPasswordComponent implements OnInit {
       .resetPassword({ token: this.token, password })
       .subscribe({
         next: (res: any) => {
-          console.log('RESET PASSWORD RESPONSE', res);
           this.loading = false;
           this.success = true;
           this.cdr.detectChanges();
@@ -98,7 +97,6 @@ export class ResetPasswordComponent implements OnInit {
           }, 3000);
         },
         error: (err) => {
-          console.log('RESET PASSWORD ERROR', err);
           this.loading = false;
           
           // Match existing LoginComponent error structure

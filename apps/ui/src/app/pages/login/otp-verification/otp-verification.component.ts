@@ -189,15 +189,8 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
     return this.otpForm.valid;
   }
   protected onSubmit(): void {
-    console.log('OTP SUBMIT CLICKED');
-
-    console.log('FORM:', this.otpForm.value);
-    console.log('VALID:', this.otpForm.valid);
-    console.log('LOADING:', this.loading);
-    console.log('SUCCESS:', this.success);
 
     if (this.otpForm.invalid || this.loading || this.success) {
-      console.log('OTP SUBMIT BLOCKED');
       return;
     }
 
@@ -206,8 +199,6 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
     for (let i = 0; i < 6; i++) {
       otp += this.otpForm.get(`digit${i}`)?.value || '';
     }
-
-    console.log('EMITTING OTP:', otp);
 
     this.verify.emit(otp);
   }

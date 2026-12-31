@@ -61,6 +61,12 @@ export class LoginComponent implements OnInit {
 
   protected fromInvitation = false;
 
+  /**
+   * Registration requires an invited email (the register page is unusable
+   * without one), so the "Create one" link exists only for invitation flows.
+   */
+  protected registerQueryParams: { returnTo: string; email: string } | null = null;
+
   protected readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', Validators.required],
@@ -77,6 +83,10 @@ export class LoginComponent implements OnInit {
 
     if (email) {
       this.form.controls.email.setValue(email);
+    }
+
+    if (this.fromInvitation && this.returnTo && email) {
+      this.registerQueryParams = { returnTo: this.returnTo, email };
     }
   }
 
@@ -103,7 +113,6 @@ export class LoginComponent implements OnInit {
       })
       .subscribe({
         next: (res: any) => {
-          console.log('LOGIN RESPONSE', res);
 
           this.loading = false;
 
@@ -112,8 +121,6 @@ export class LoginComponent implements OnInit {
 
             // IMPORTANT FIX
             this.challengeId = res.data.challengeId;
-
-            console.log('MFA CHALLENGE ID', this.challengeId);
 
             this.otpErrorType = 'none';
             this.otpSuccess = false;
@@ -128,7 +135,6 @@ export class LoginComponent implements OnInit {
         },
 
         error: (err) => {
-          console.log('LOGIN ERROR', err);
 
           this.loading = false;
 
@@ -140,7 +146,6 @@ export class LoginComponent implements OnInit {
   }
 
   protected onVerifyOtp(code: string): void {
-    console.log('VERIFY OTP START', code);
 
     if (!this.challengeId) {
       this.errorMessage = 'Invalid MFA session.';
@@ -159,7 +164,6 @@ export class LoginComponent implements OnInit {
       })
       .subscribe({
         next: (res) => {
-          console.log('MFA SUCCESS', res);
 
           this.verifyingOtp = false;
 
@@ -175,13 +179,10 @@ export class LoginComponent implements OnInit {
         },
 
         error: (err) => {
-          console.log('MFA ERROR', err);
 
           this.verifyingOtp = false;
 
           const errorCode = err?.error?.code;
-
-          console.log('ERROR CODE', errorCode);
 
           switch (errorCode) {
             case 'OTP_EXPIRED':
@@ -227,7 +228,6 @@ export class LoginComponent implements OnInit {
         },
 
         error: (err) => {
-          console.log('RESEND ERROR', err);
 
           this.errorMessage = err?.error?.message || 'Failed to resend OTP.';
 

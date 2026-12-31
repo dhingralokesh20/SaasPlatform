@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UniqueConstraintError } from "sequelize";
+import { Transaction, UniqueConstraintError } from "sequelize";
 
 import { AppError } from "../errors/AppError";
 import {
@@ -16,6 +16,8 @@ import {
   InvitationValidationFailedError,
   MembershipSuspendedError,
   OrganizationInactiveError,
+  OrganizationMembershipNotFoundError,
+  OrganizationNotFoundError,
   PlatformUserInactiveError,
   UserProjectionUnavailableError,
 } from "../errors/ErrorConfig";
@@ -36,6 +38,21 @@ import { logger } from "../logger";
 import { RepositoryOptions } from "../types/repository.types";
 import { INVITATION_RESEND_POLICY } from "../constants/rateLimit.constants";
 
+/*
+ * Locking strategy shared by every invitation mutation (create, accept,
+ * revoke, resend). Locks are always taken in this order:
+ *
+ *   1. recipient advisory locks (pg_advisory_xact_lock), ascending key order
+ *   2. invitation rows            (FOR UPDATE)
+ *   3. organization row           (FOR SHARE)
+ *   4. membership rows            (sender FOR SHARE, recipient FOR UPDATE)
+ *
+ * The advisory lock serializes all work on one (organization, recipient)
+ * pair, so business rules are re-validated inside the transaction against
+ * committed state; the fixed order rules out deadlocks between mutations.
+ * Database constraints remain the last line of defence.
+ */
+
 const emailSchema = z.email();
 
 const INVITATION_EXPIRY_DAYS = 7;
@@ -48,6 +65,12 @@ type InvitationValidationError = {
     | "ALREADY_MEMBER"
     | "MEMBERSHIP_SUSPENDED"
     | "ALREADY_INVITED";
+};
+
+/** The member performing an organization-scoped mutation. */
+export type InvitationActor = {
+  membershipId: string;
+  userId: string;
 };
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
@@ -123,6 +146,10 @@ const toInvitationView = (invitation: Invitation) => {
   };
 };
 
+// Outcome of a mutation whose transaction must commit a status change
+// (PENDING -> EXPIRED) before the caller receives an error.
+type ExpiredOutcome = { status: "EXPIRED" };
+
 export class InvitationService {
   private organizationRepository: OrganizationRepository;
 
@@ -156,14 +183,78 @@ export class InvitationService {
   }
 
   /**
-   * Recipient checks shared by the initial validation and the re-validation
-   * after a concurrent duplicate. Membership checks use any status so a
-   * suspended member cannot be re-admitted through an invitation.
+   * Organization status, locked FOR SHARE so it cannot be disabled until
+   * the mutation commits.
+   */
+  private async lockActiveOrganization(
+    organizationId: string,
+    transaction: Transaction,
+  ) {
+    const organization = await this.organizationRepository.findById(
+      organizationId,
+      { transaction, lock: transaction.LOCK.SHARE },
+    );
+
+    if (!organization) {
+      throw new AppError(OrganizationNotFoundError);
+    }
+
+    if (organization.status !== "ACTIVE") {
+      throw new AppError(OrganizationInactiveError);
+    }
+
+    return organization;
+  }
+
+  /**
+   * Re-checks, inside the mutation's transaction, what the route middleware
+   * checked before it: the actor is an ACTIVE member of this ACTIVE
+   * organization with an ACTIVE platform user. The membership is locked
+   * FOR SHARE, so it cannot be suspended or removed until we commit.
+   */
+  private async assertActorAuthorized(
+    organizationId: string,
+    actor: InvitationActor,
+    transaction: Transaction,
+  ) {
+    await this.lockActiveOrganization(organizationId, transaction);
+
+    const membership = await membershipRepository.findById(actor.membershipId, {
+      transaction,
+      lock: transaction.LOCK.SHARE,
+    });
+
+    if (
+      !membership ||
+      membership.organizationId !== organizationId ||
+      membership.userId !== actor.userId ||
+      membership.status !== "ACTIVE"
+    ) {
+      throw new AppError(OrganizationMembershipNotFoundError);
+    }
+
+    const platformUser = await platformUserRepository.findPlatformUserById(
+      actor.userId,
+      { transaction },
+    );
+
+    if (!platformUser || platformUser.status !== "ACTIVE") {
+      throw new AppError(PlatformUserInactiveError);
+    }
+  }
+
+  /**
+   * Recipient checks. Run inside the creation transaction after the
+   * recipient locks are held, so no concurrent accept/create/revoke for these
+   * recipients can change the outcome before we commit. Membership checks
+   * use any status so a suspended member cannot be re-admitted through an
+   * invitation.
    */
   private async validateRecipients(
     organizationId: string,
     emails: string[],
     invitedByEmail: string,
+    options?: RepositoryOptions,
   ) {
     const errors: InvitationValidationError[] = [];
     const candidates: string[] = [];
@@ -182,13 +273,18 @@ export class InvitationService {
       return errors;
     }
 
-    const [memberships, pending] = await Promise.all([
-      membershipRepository.findMembershipsByEmailsAndOrganization(
+    // Sequential: both reads must run on the transaction's connection.
+    const memberships =
+      await membershipRepository.findMembershipsByEmailsAndOrganization(
         candidates,
         organizationId,
-      ),
-      invitationRepository.findActivePendingByEmails(organizationId, candidates),
-    ]);
+        options,
+      );
+    const pending = await invitationRepository.findActivePendingByEmails(
+      organizationId,
+      candidates,
+      options,
+    );
 
     for (const email of candidates) {
       const membership = memberships.find((m) => m.email === email);
@@ -209,39 +305,54 @@ export class InvitationService {
     organizationId: string;
     emails: string[];
     invitedBy: string;
+    invitedByUserId: string;
     invitedByEmail: string;
   }) {
-    // Normalize and remove duplicate emails.
+    // Normalize and remove duplicate emails. Request order is kept for the
+    // response; deadlock safety comes from the sorted recipient locks, which
+    // are all held before any row is written.
     const normalizedEmails = [...new Set(data.emails.map(normalizeEmail))];
 
-    // Validate all emails before creating any invitation.
-    const validationErrors = await this.validateRecipients(
-      data.organizationId,
-      normalizedEmails,
-      data.invitedByEmail,
-    );
-
-    // Do not create any invitation if validation fails.
-    if (validationErrors.length > 0) {
-      throw new AppError({
-        ...InvitationValidationFailedError,
-        data: {
-          errors: validationErrors,
-        },
-      });
-    }
+    const actor = { membershipId: data.invitedBy, userId: data.invitedByUserId };
 
     let invitations: Invitation[];
 
     try {
-      // Create invitations and outbox events atomically.
+      // Validate and create atomically: all-or-nothing, against the state
+      // committed by any concurrent mutation for these recipients.
       invitations = await sequelize.transaction(async (transaction) => {
+        await invitationRepository.lockRecipients(
+          data.organizationId,
+          normalizedEmails,
+          { transaction },
+        );
+
         // Lapsed PENDING rows would otherwise hold the unique pending slot.
+        // Rolled back with everything else if validation fails below.
         await invitationRepository.expireLapsedPending(
           data.organizationId,
           normalizedEmails,
           { transaction },
         );
+
+        await this.assertActorAuthorized(data.organizationId, actor, transaction);
+
+        const validationErrors = await this.validateRecipients(
+          data.organizationId,
+          normalizedEmails,
+          data.invitedByEmail,
+          { transaction },
+        );
+
+        // Do not create any invitation if validation fails.
+        if (validationErrors.length > 0) {
+          throw new AppError({
+            ...InvitationValidationFailedError,
+            data: {
+              errors: validationErrors,
+            },
+          });
+        }
 
         const created: Invitation[] = [];
 
@@ -256,7 +367,9 @@ export class InvitationService {
               tokenHash,
               expiresAt,
             },
-            { transaction },
+            {
+              transaction,
+            },
           );
 
           await this.createInvitationEvent(invitation, invitationUrl, {
@@ -273,10 +386,9 @@ export class InvitationService {
         throw error;
       }
 
-      // A concurrent request created a pending invitation for one of these
-      // emails between validation and insert; the partial unique index
-      // rejected ours and the whole batch rolled back. Its row is committed
-      // now, so re-validating reports the affected recipients.
+      // Only reachable if a pending invitation was written without the
+      // recipient lock (e.g. by an older release during a rolling deploy):
+      // the partial unique index rejected ours and the batch rolled back.
       const conflicts = await this.validateRecipients(
         data.organizationId,
         normalizedEmails,
@@ -328,40 +440,93 @@ export class InvitationService {
     };
   }
 
+  /**
+   * Locks an invitation of the organization for a sender-side mutation:
+   * recipient advisory lock first (the email is immutable, so an unlocked
+   * read is enough to find it), then the row itself.
+   */
+  private async lockInvitationById(
+    organizationId: string,
+    invitationId: string,
+    transaction: Transaction,
+  ) {
+    const unlocked = await invitationRepository.findByIdInOrganization(
+      invitationId,
+      organizationId,
+      { transaction },
+    );
+
+    if (!unlocked) {
+      throw new AppError(InvitationNotFoundError);
+    }
+
+    await invitationRepository.lockRecipients(organizationId, [unlocked.email], {
+      transaction,
+    });
+
+    const invitation = await invitationRepository.findByIdInOrganization(
+      invitationId,
+      organizationId,
+      { transaction, lock: transaction.LOCK.UPDATE },
+    );
+
+    if (!invitation) {
+      throw new AppError(InvitationNotFoundError);
+    }
+
+    return invitation;
+  }
+
   async revokeInvitation(data: {
     organizationId: string;
     invitationId: string;
+    actor: InvitationActor;
   }) {
-    const invitation = await sequelize.transaction(async (transaction) => {
-      // Row lock: serializes with concurrent accept/resend/revoke.
-      const invitation = await invitationRepository.findByIdInOrganization(
-        data.invitationId,
-        data.organizationId,
-        { transaction, lock: transaction.LOCK.UPDATE },
-      );
+    const outcome = await sequelize.transaction(
+      async (transaction) => {
+        // Serializes with concurrent accept/resend/revoke.
+        const invitation = await this.lockInvitationById(
+          data.organizationId,
+          data.invitationId,
+          transaction,
+        );
 
-      if (!invitation) {
-        throw new AppError(InvitationNotFoundError);
-      }
+        await this.assertActorAuthorized(
+          data.organizationId,
+          data.actor,
+          transaction,
+        );
 
-      // A repeated revoke (double click, retry) is a no-op.
-      if (invitation.status === "REVOKED") {
-        return invitation;
-      }
+        // A repeated revoke (double click, retry) is a no-op.
+        if (invitation.status === "REVOKED") {
+          return { status: "REVOKED" as const, invitation };
+        }
 
-      if (invitation.status !== "PENDING") {
-        throw new AppError(InvitationNotPendingError);
-      }
+        // EXPIRED is terminal: a lapsed invitation is recorded as EXPIRED,
+        // never turned into REVOKED.
+        if (effectiveStatus(invitation) === "EXPIRED") {
+          await invitationRepository.markExpired(invitation.id, { transaction });
+          return { status: "EXPIRED" as const };
+        }
 
-      invitation.status = "REVOKED";
-      invitation.revokedAt = new Date();
+        if (invitation.status !== "PENDING") {
+          throw new AppError(InvitationNotPendingError);
+        }
 
-      await invitation.save({ transaction });
+        invitation.status = "REVOKED";
+        invitation.revokedAt = new Date();
 
-      return invitation;
-    });
+        await invitation.save({ transaction });
 
-    return toInvitationView(invitation);
+        return { status: "REVOKED" as const, invitation };
+      },
+    );
+
+    if (outcome.status === "EXPIRED") {
+      throw new AppError(InvitationExpiredError);
+    }
+
+    return toInvitationView(outcome.invitation);
   }
 
   /**
@@ -372,17 +537,20 @@ export class InvitationService {
   async resendInvitation(data: {
     organizationId: string;
     invitationId: string;
+    actor: InvitationActor;
   }) {
     const invitation = await sequelize.transaction(async (transaction) => {
-      const invitation = await invitationRepository.findByIdInOrganization(
-        data.invitationId,
+      const invitation = await this.lockInvitationById(
         data.organizationId,
-        { transaction, lock: transaction.LOCK.UPDATE },
+        data.invitationId,
+        transaction,
       );
 
-      if (!invitation) {
-        throw new AppError(InvitationNotFoundError);
-      }
+      await this.assertActorAuthorized(
+        data.organizationId,
+        data.actor,
+        transaction,
+      );
 
       if (invitation.status !== "PENDING") {
         throw new AppError(InvitationNotPendingError);
@@ -412,6 +580,8 @@ export class InvitationService {
         throw new AppError(InvitationResendLimitReachedError);
       }
 
+      // Same recipient rules as creation: no email to active or suspended
+      // members.
       const membership =
         await membershipRepository.findMembershipByEmailAndOrganization(
           invitation.email,
@@ -421,6 +591,10 @@ export class InvitationService {
 
       if (membership?.status === "ACTIVE") {
         throw new AppError(AlreadyMemberError);
+      }
+
+      if (membership?.status === "SUSPENDED") {
+        throw new AppError(MembershipSuspendedError);
       }
 
       const { tokenHash, expiresAt, invitationUrl } = issueToken();
@@ -497,9 +671,45 @@ export class InvitationService {
   }
 
   /**
+   * Organization and projected-user checks shared by a first acceptance and
+   * an idempotent repeat, so a repeat never reports success for a disabled
+   * organization or an inactive user.
+   */
+  private async assertRecipientCanJoin(
+    invitation: Invitation,
+    userId: string,
+    transaction: Transaction,
+  ) {
+    // Shared lock: the organization cannot be disabled until we commit.
+    await this.lockActiveOrganization(invitation.organizationId, transaction);
+
+    const platformUser = await platformUserRepository.findPlatformUserById(
+      userId,
+      { transaction },
+    );
+
+    if (!platformUser) {
+      // Projection lag after registration (USER_REGISTERED not consumed
+      // yet), or a consumer outage. Identifiers only: no email or token.
+      logger.warn("Invitation acceptance blocked: user projection missing", {
+        userId,
+        invitationId: invitation.id,
+        organizationId: invitation.organizationId,
+      });
+
+      throw new AppError(UserProjectionUnavailableError);
+    }
+
+    if (platformUser.status !== "ACTIVE") {
+      throw new AppError(PlatformUserInactiveError);
+    }
+  }
+
+  /**
    * Accepts an invitation for the authenticated user. Every check is
-   * re-evaluated under row locks, and the membership change and invitation
-   * transition commit together. Nothing is consumed when a check fails.
+   * re-evaluated under the shared lock order, and the membership change and
+   * invitation transition commit together. Nothing is consumed when a check
+   * fails.
    */
   async acceptInvitation(data: {
     token: string;
@@ -511,12 +721,28 @@ export class InvitationService {
 
     let outcome:
       | { status: "ACCEPTED"; membershipId: string; organizationId: string; alreadyAccepted: boolean }
-      | { status: "EXPIRED" };
+      | ExpiredOutcome;
 
     try {
       outcome = await sequelize.transaction(async (transaction) => {
-        // Locks the invitation: concurrent accepts of the same token, and a
-        // concurrent revoke or resend, serialize here.
+        const unlocked = await invitationRepository.findByTokenHash(tokenHash, {
+          transaction,
+        });
+
+        if (!unlocked) {
+          throw new AppError(InvitationNotFoundError);
+        }
+
+        // Same recipient lock as creation, revoke and resend, taken before
+        // any row lock.
+        await invitationRepository.lockRecipients(
+          unlocked.organizationId,
+          [unlocked.email],
+          { transaction },
+        );
+
+        // Re-read under the row lock: a concurrent resend may have replaced
+        // the token hash, and a concurrent accept or revoke the status.
         const invitation = await invitationRepository.findByTokenHash(
           tokenHash,
           { transaction, lock: transaction.LOCK.UPDATE },
@@ -525,7 +751,8 @@ export class InvitationService {
         const unusable = unusableInvitationError(invitation);
 
         // Duplicate submission by the same recipient after a successful
-        // accept: report the existing membership instead of failing.
+        // accept: report the existing membership instead of failing, but
+        // only while the organization and user are still active.
         if (
           unusable === InvitationAlreadyAcceptedError &&
           normalizeEmail(invitation!.email) === userEmail
@@ -538,6 +765,8 @@ export class InvitationService {
             );
 
           if (membership?.status === "ACTIVE") {
+            await this.assertRecipientCanJoin(invitation!, data.userId, transaction);
+
             return {
               status: "ACCEPTED" as const,
               membershipId: membership.id,
@@ -561,36 +790,7 @@ export class InvitationService {
           throw new AppError(InvitationEmailMismatchError);
         }
 
-        // Shared lock: the organization cannot be disabled until we commit.
-        const organization = await this.organizationRepository.findById(
-          invitation!.organizationId,
-          { transaction, lock: transaction.LOCK.SHARE },
-        );
-
-        if (!organization || organization.status !== "ACTIVE") {
-          throw new AppError(OrganizationInactiveError);
-        }
-
-        const platformUser = await platformUserRepository.findPlatformUserById(
-          data.userId,
-          { transaction },
-        );
-
-        if (!platformUser) {
-          // Projection lag after registration (USER_REGISTERED not consumed
-          // yet), or a consumer outage. Identifiers only: no email or token.
-          logger.warn("Invitation acceptance blocked: user projection missing", {
-            userId: data.userId,
-            invitationId: invitation!.id,
-            organizationId: invitation!.organizationId,
-          });
-
-          throw new AppError(UserProjectionUnavailableError);
-        }
-
-        if (platformUser.status !== "ACTIVE") {
-          throw new AppError(PlatformUserInactiveError);
-        }
+        await this.assertRecipientCanJoin(invitation!, data.userId, transaction);
 
         const membership =
           await membershipRepository.findAnyMembershipByUserAndOrganization(

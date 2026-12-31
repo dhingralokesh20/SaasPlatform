@@ -45,8 +45,18 @@ export class InvitationService {
     return this.http.get<ApiResponse<Organization[]>>(WORKSPACE_APIS.ORGANIZATION_LIST, this.baseUrl);
   }
 
-  listInvitations(organizationId: string, status?: InvitationStatusFilter) {
-    const params = new HttpParams({ fromObject: status ? { status, limit: 100 } : { limit: 100 } });
+  listInvitations(
+    organizationId: string,
+    status: InvitationStatusFilter | undefined,
+    page: { limit: number; offset: number },
+  ) {
+    const params = new HttpParams({
+      fromObject: {
+        ...(status && { status }),
+        limit: page.limit,
+        offset: page.offset,
+      },
+    });
 
     return this.http.get<ApiResponse<InvitationListResponse>>(
       `${WORKSPACE_APIS.invitationList(organizationId)}?${params.toString()}`,

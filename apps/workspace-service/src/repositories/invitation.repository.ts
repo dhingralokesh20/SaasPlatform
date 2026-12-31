@@ -1,8 +1,41 @@
-import { literal, Op, WhereOptions } from "sequelize";
+import crypto from "crypto";
+import { literal, Op, QueryTypes, WhereOptions } from "sequelize";
 import { BaseRepository } from "./base.repository";
 import { RepositoryOptions } from "../types/repository.types";
 import { Invitation, Membership } from "../db/models";
 import { ASSOCIATIONS } from "../db/association";
+import { sequelize } from "../db/sequelize";
+
+/**
+ * 64-bit advisory lock key for one (organization, recipient email) pair.
+ * Derived from SHA-256 so it is stable across processes and releases; a
+ * collision only means two recipients serialize unnecessarily.
+ */
+export const recipientLockKey = (organizationId: string, email: string) =>
+  BigInt.asIntN(
+    64,
+    BigInt(
+      "0x" +
+        crypto
+          .createHash("sha256")
+          .update(`invitation-recipient:${organizationId}:${email}`)
+          .digest("hex")
+          .slice(0, 16),
+    ),
+  );
+
+/**
+ * Distinct lock keys in ascending order. Every transaction acquires its
+ * recipient locks in this global order, so overlapping bulk requests
+ * (e.g. [a, b] and [b, a]) queue behind each other instead of deadlocking.
+ */
+export const sortedRecipientLockKeys = (
+  organizationId: string,
+  emails: string[],
+) =>
+  [...new Set(emails.map((email) => recipientLockKey(organizationId, email)))]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(String);
 
 export type InvitationStatus = Invitation["status"];
 
@@ -35,6 +68,31 @@ const statusFilter = (status: InvitationStatusFilter): WhereOptions => {
 export class InvitationRepository extends BaseRepository<Invitation> {
   constructor() {
     super(Invitation);
+  }
+
+  /**
+   * First step of every invitation mutation (create, accept, revoke,
+   * resend): takes transaction-scoped advisory locks on the recipients,
+   * released automatically at commit/rollback. Later locks follow the order
+   * invitation rows → organization row → membership rows.
+   */
+  async lockRecipients(
+    organizationId: string,
+    emails: string[],
+    options: RepositoryOptions,
+  ) {
+    if (!options.transaction) {
+      throw new Error("lockRecipients requires a transaction");
+    }
+
+    // One statement per key, so the acquisition order is exactly ours.
+    for (const key of sortedRecipientLockKeys(organizationId, emails)) {
+      await sequelize.query("SELECT pg_advisory_xact_lock($1::bigint)", {
+        bind: [key],
+        type: QueryTypes.SELECT,
+        transaction: options.transaction,
+      });
+    }
   }
 
   async createInvitation(

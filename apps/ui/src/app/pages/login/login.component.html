@@ -182,10 +182,14 @@
           </button>
         </form>
 
-        <p class="auth-footer">
-          Don't have an account?
-          <a class="auth-link" routerLink="/register" queryParamsHandling="preserve">Create one</a>
-        </p>
+        <!-- Registration only works for an invited email, so the link is
+             offered only with a complete invitation context. -->
+        @if (registerQueryParams) {
+          <p class="auth-footer" data-testid="register-link">
+            Don't have an account?
+            <a class="auth-link" routerLink="/register" [queryParams]="registerQueryParams">Create one</a>
+          </p>
+        }
       }
 
       <!-- Step 2: Modern OTP Verification Section -->
@@ -255,10 +259,6 @@
             Sign in with Passkey
           </button>
 
-          <p class="auth-footer">
-            Don't have an account?
-            <a class="auth-link" routerLink="/register">Create one</a>
-          </p>
         </ng-container>
       }
     </div>
