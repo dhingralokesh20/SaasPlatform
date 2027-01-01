@@ -1,0 +1,240 @@
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Invitations</h1>
+      <p class="page-description">
+        Invite people to {{ workspace()?.name ?? 'your workspace' }} and manage pending invitations.
+      </p>
+    </div>
+  </header>
+
+  @if (!selectedOrganizationId()) {
+    @if (workspaceStatus() === 'loading' || workspaceStatus() === 'idle') {
+      <app-table-skeleton [columns]="5" label="Loading workspace…" />
+    } @else if (workspaceStatus() === 'error') {
+      <div class="alert alert-error" role="alert" data-testid="workspace-error">
+        <app-icon name="alert-circle" />
+        <div class="alert-body">
+          {{ workspaceError() }}
+          <button type="button" class="link-button" (click)="retryWorkspaces()">Retry</button>
+        </div>
+      </div>
+    } @else {
+      <app-empty-state
+        icon="mail"
+        title="No workspace selected"
+        description="Select or create a workspace to manage its invitations."
+      />
+    }
+  } @else {
+    <!-- Invite form -->
+    <form class="panel invite-panel" (ngSubmit)="submitInvitations()" aria-labelledby="invite-title">
+      <div class="panel-body form-stack">
+        <div class="field">
+          <div class="field-label-row">
+            <label class="field-label section-title" id="invite-title" for="emails">Invite people</label>
+            <span class="field-hint" aria-live="polite">
+              {{ recipients().length }} / {{ maxRecipients }} recipient{{ recipients().length === 1 ? '' : 's' }}
+            </span>
+          </div>
+          <textarea
+            id="emails"
+            name="emails"
+            class="textarea"
+            rows="2"
+            placeholder="alice@example.com, bob@example.com"
+            aria-describedby="emails-hint"
+            [class.is-invalid]="tooManyRecipients() || invalidRecipients().length > 0"
+            [ngModel]="emailsInput()"
+            (ngModelChange)="onEmailsInput($event)"
+            [disabled]="submitting()"
+          ></textarea>
+          <p class="field-hint" id="emails-hint">
+            Separate addresses with commas, spaces or new lines. Up to {{ maxRecipients }} at a time.
+          </p>
+
+          @if (tooManyRecipients()) {
+            <p class="field-error" role="alert">
+              You can invite at most {{ maxRecipients }} people at a time.
+            </p>
+          }
+          @if (invalidRecipients().length > 0) {
+            <p class="field-error" role="alert">
+              Not valid email addresses: {{ invalidRecipients().join(', ') }}
+            </p>
+          }
+        </div>
+
+        @if (submitError(); as error) {
+          <div class="alert alert-error" role="alert">
+            <app-icon name="alert-circle" />
+            <div class="alert-body">
+              {{ error }}
+              @if (recipientErrors().length > 0) {
+                <ul class="recipient-errors" data-testid="recipient-errors">
+                  @for (error of recipientErrors(); track error.email) {
+                    <li>
+                      <strong>{{ error.email }}</strong>: {{ recipientErrorLabels[error.code] ?? error.code }}
+                    </li>
+                  }
+                </ul>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="invite-actions">
+          <button class="btn btn-primary" type="submit" [disabled]="!canSubmit()">
+            @if (submitting()) {
+              <app-spinner /> Sending…
+            } @else {
+              Send invitations
+            }
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Invitation list -->
+    <div class="section">
+      <div class="section-header">
+        <h2 class="section-title">All invitations</h2>
+        <div class="segmented" role="group" aria-label="Filter by status">
+          @for (filter of statusFilters; track filter.value) {
+            <button
+              type="button"
+              class="segmented-item"
+              [class.segmented-item--active]="statusFilter() === filter.value"
+              [attr.aria-pressed]="statusFilter() === filter.value"
+              (click)="setStatusFilter(filter.value)"
+            >
+              {{ filter.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (listLoading() && invitations().length === 0) {
+        <app-table-skeleton [columns]="5" label="Loading invitations…" data-testid="invitations-skeleton" />
+      } @else if (listError(); as error) {
+        <div class="alert alert-error" role="alert">
+          <app-icon name="alert-circle" />
+          <div class="alert-body">
+            {{ error }}
+            <button type="button" class="link-button" (click)="loadInvitations()">Retry</button>
+          </div>
+        </div>
+      } @else if (invitations().length === 0) {
+        <app-empty-state
+          data-testid="no-invitations"
+          icon="mail"
+          [title]="statusFilter() ? 'No ' + statusFilter().toLowerCase() + ' invitations' : 'No invitations yet'"
+          [description]="statusFilter() ? 'Try another filter.' : 'Invitations you send will appear here.'"
+        />
+      } @else {
+        <div class="table-wrapper" [class.is-refreshing]="listLoading()" [attr.aria-busy]="listLoading()">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Email</th>
+                <th scope="col">Status</th>
+                <th scope="col">Invited by</th>
+                <th scope="col">Last sent</th>
+                <th scope="col">Expires</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (invitation of invitations(); track invitation.id) {
+                <tr>
+                  <td class="cell-primary">{{ invitation.email }}</td>
+                  <td><app-status-badge [status]="invitation.status" /></td>
+                  <td class="cell-secondary">{{ invitation.invitedBy.email ?? '—' }}</td>
+                  <td class="cell-secondary">{{ invitation.lastSentAt | date: 'MMM d, y, h:mm a' }}</td>
+                  <td class="cell-secondary">
+                    @if (invitation.status === 'PENDING') {
+                      {{ invitation.expiresAt | date: 'MMM d, y' }}
+                    } @else {
+                      —
+                    }
+                  </td>
+                  <td class="cell-actions">
+                    @if (invitation.status === 'PENDING') {
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        [disabled]="isBusy(invitation.id)"
+                        [attr.aria-busy]="busyAction(invitation.id) === 'resend'"
+                        [attr.aria-label]="'Resend invitation to ' + invitation.email"
+                        (click)="resend(invitation)"
+                      >
+                        @if (busyAction(invitation.id) === 'resend') {
+                          <app-spinner [size]="12" /> Resending…
+                        } @else {
+                          Resend
+                        }
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm revoke-button"
+                        [disabled]="isBusy(invitation.id)"
+                        [attr.aria-busy]="busyAction(invitation.id) === 'revoke'"
+                        [attr.aria-label]="'Revoke invitation to ' + invitation.email"
+                        (click)="confirmRevoke(invitation)"
+                      >
+                        @if (busyAction(invitation.id) === 'revoke') {
+                          <app-spinner [size]="12" /> Revoking…
+                        } @else {
+                          Revoke
+                        }
+                      </button>
+                    } @else if (invitation.status === 'EXPIRED' || invitation.status === 'REVOKED') {
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        [disabled]="isBusy(invitation.id)"
+                        [attr.aria-busy]="busyAction(invitation.id) === 'reinvite'"
+                        [attr.aria-label]="'Invite ' + invitation.email + ' again'"
+                        (click)="reinvite(invitation)"
+                      >
+                        @if (busyAction(invitation.id) === 'reinvite') {
+                          <app-spinner [size]="12" /> Sending…
+                        } @else {
+                          Re-invite
+                        }
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-footer" data-testid="pager">
+          <span>Showing {{ pageStart() }}–{{ pageEnd() }} of {{ total() }}</span>
+          <div class="table-footer-actions">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-testid="previous-page"
+              [disabled]="!hasPreviousPage() || listLoading()"
+              (click)="previousPage()"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-testid="next-page"
+              [disabled]="!hasNextPage() || listLoading()"
+              (click)="nextPage()"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+  }
+</section>

@@ -2,9 +2,11 @@ import { Component, DestroyRef, inject, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { InvitationState } from '../../state/invitation.state';
+import { AuthLayoutComponent } from '../../shared/ui/auth-layout.component';
+import { SpinnerComponent } from '../../shared/ui/spinner.component';
+import { IconComponent } from '../../shared/ui/icon.component';
 
 // Outcomes where the user is (or already was) a member: offer the dashboard.
 const MEMBER_CODES = new Set(['INVITATION_ALREADY_ACCEPTED', 'ALREADY_MEMBER']);
@@ -12,9 +14,8 @@ const MEMBER_CODES = new Set(['INVITATION_ALREADY_ACCEPTED', 'ALREADY_MEMBER']);
 @Component({
   selector: 'app-accept-invitation',
   standalone: true,
-  imports: [CommonModule, RouterLink, MatProgressSpinnerModule],
+  imports: [CommonModule, RouterLink, AuthLayoutComponent, SpinnerComponent, IconComponent],
   templateUrl: './accept-invitation.component.html',
-  styleUrl: './accept-invitation.component.css',
 })
 export class AcceptInvitationComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);

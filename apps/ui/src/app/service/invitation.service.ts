@@ -10,7 +10,6 @@ import {
   InvitationListItem,
   InvitationListResponse,
   InvitationStatusFilter,
-  Organization,
 } from '../interfaces/invitation.interface';
 import { environment } from '../../environments/environment';
 
@@ -39,10 +38,6 @@ export class InvitationService {
       { token },
       this.baseUrl,
     );
-  }
-
-  listOrganizations() {
-    return this.http.get<ApiResponse<Organization[]>>(WORKSPACE_APIS.ORGANIZATION_LIST, this.baseUrl);
   }
 
   listInvitations(

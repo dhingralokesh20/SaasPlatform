@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { environment } from '../../environments/environment';
 
 @Injectable({
@@ -22,11 +22,11 @@ export class HttpClientService {
     );
   }
 
-  post<T>(url: string, body: any, baseUrl: string = this.baseUrl) {
+  post<T>(url: string, body: any, baseUrl: string = this.baseUrl, headers?: Record<string, string>) {
     return this.http.post<T>(
       `${baseUrl}${url}`,
       body,
-      this.options,
+      headers ? { ...this.options, headers: new HttpHeaders(headers) } : this.options,
     );
   }
 

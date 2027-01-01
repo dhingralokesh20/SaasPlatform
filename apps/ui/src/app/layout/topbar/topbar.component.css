@@ -1,15 +1,51 @@
 .topbar {
-  height: 56px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: var(--ws-header-height);
   display: flex;
   align-items: center;
-  padding: 0 1.5rem;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  gap: var(--ws-space-2);
+  padding: 0 var(--ws-space-6);
+  background: var(--ws-canvas);
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.topbar-menu {
+  display: none;
+  margin-left: -6px;
+}
+
+.topbar-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--ws-space-2);
+  min-width: 0;
+  font-size: var(--ws-text-base);
+}
+
+.topbar-workspace {
+  color: var(--ws-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-separator {
+  color: var(--ws-border-strong);
 }
 
 .topbar-title {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: #111827;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0 var(--ws-space-4);
+  }
+
+  .topbar-menu {
+    display: inline-flex;
+  }
 }

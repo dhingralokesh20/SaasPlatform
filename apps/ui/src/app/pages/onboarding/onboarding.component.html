@@ -1,0 +1,94 @@
+<app-auth-layout>
+  <header class="auth-heading">
+    <h1 class="auth-title">Create a workspace</h1>
+    <p class="auth-subtitle">
+      @if (workspaceState.workspaces().length > 0) {
+        Add another workspace for a separate team or project.
+      } @else {
+        Workspaces hold your team's members and invitations. You can invite people next.
+      }
+    </p>
+  </header>
+
+  <form class="form-stack" [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
+    <div class="field">
+      <label class="field-label" for="org-name">Workspace name</label>
+      <input
+        id="org-name"
+        class="input"
+        type="text"
+        formControlName="name"
+        placeholder="Acme Inc."
+        autocomplete="organization"
+        aria-describedby="org-name-error"
+        [class.is-invalid]="form.controls.name.touched && form.controls.name.invalid"
+        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+      />
+      <span id="org-name-error">
+        @if (hasError('name', 'required') || hasError('name', 'pattern')) {
+          <span class="field-error">Workspace name is required</span>
+        } @else if (hasError('name', 'maxlength')) {
+          <span class="field-error">Use 150 characters or fewer</span>
+        } @else if (form.controls.name.touched && form.controls.name.errors?.['server']) {
+          <span class="field-error">{{ form.controls.name.errors?.['server'] }}</span>
+        }
+      </span>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="org-slug">Identifier</label>
+      <input
+        id="org-slug"
+        class="input mono"
+        type="text"
+        formControlName="slug"
+        placeholder="acme-inc"
+        autocapitalize="off"
+        spellcheck="false"
+        aria-describedby="org-slug-hint org-slug-error"
+        [class.is-invalid]="form.controls.slug.touched && form.controls.slug.invalid"
+        [attr.aria-invalid]="form.controls.slug.touched && form.controls.slug.invalid"
+        (input)="onSlugInput()"
+      />
+      <span class="field-hint" id="org-slug-hint">
+        Unique. Lowercase letters, numbers and single hyphens.
+      </span>
+      <span id="org-slug-error">
+        @if (hasError('slug', 'required')) {
+          <span class="field-error">Identifier is required</span>
+        } @else if (hasError('slug', 'pattern')) {
+          <span class="field-error">Use lowercase letters, numbers and single hyphens only</span>
+        } @else if (hasError('slug', 'maxlength')) {
+          <span class="field-error">Use 150 characters or fewer</span>
+        } @else if (hasError('slug', 'taken')) {
+          <span class="field-error" data-testid="slug-taken">This identifier is already taken. Try another.</span>
+        } @else if (form.controls.slug.touched && form.controls.slug.errors?.['server']) {
+          <span class="field-error">{{ form.controls.slug.errors?.['server'] }}</span>
+        }
+      </span>
+    </div>
+
+    @if (errorMessage(); as error) {
+      <div class="alert alert-error" role="alert" data-testid="onboarding-error">
+        <app-icon name="alert-circle" />
+        <span class="alert-body">{{ error }}</span>
+      </div>
+    }
+
+    <button class="btn btn-primary btn-block" type="submit" [disabled]="submitting()">
+      @if (submitting()) {
+        <app-spinner /> Creating workspace…
+      } @else {
+        Create workspace
+      }
+    </button>
+  </form>
+
+  <div authFooter class="auth-footer-links">
+    @if (workspaceState.workspaces().length > 0) {
+      <a routerLink="/dashboard">Back to your workspace</a>
+      <span aria-hidden="true">·</span>
+    }
+    <button type="button" class="link-button" (click)="onLogout()">Sign out</button>
+  </div>
+</app-auth-layout>

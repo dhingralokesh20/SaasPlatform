@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { Router } from '@angular/router';
 
@@ -14,6 +14,10 @@ export class AuthState {
 
   readonly user$ = this.userSubject.asObservable();
   readonly initialized$ = this.initializedSubject.asObservable();
+
+  private readonly signingOutSignal = signal(false);
+  /** A sign-out request is in flight. */
+  readonly signingOut = this.signingOutSignal.asReadonly();
 
   constructor(
     private readonly authService: AuthService,
@@ -57,13 +61,22 @@ export class AuthState {
    * invitation passes a login URL that carries the invitation context.
    */
   logout(redirectUrl: string = '/login'): void {
+    // One sign-out at a time: repeated clicks must not send repeated requests.
+    if (this.signingOutSignal()) {
+      return;
+    }
+
+    this.signingOutSignal.set(true);
+
     this.authService.logout().subscribe({
       next: () => {
+        this.signingOutSignal.set(false);
         this.clear();
         this.router.navigateByUrl(redirectUrl, { replaceUrl: true });
       },
       error: () => {
         // Even if backend logout fails, clear local state.
+        this.signingOutSignal.set(false);
         this.clear();
         this.router.navigateByUrl(redirectUrl, { replaceUrl: true });
       },

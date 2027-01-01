@@ -1,5 +1,70 @@
-<aside class="sidebar">
-  <div class="sidebar-brand">SaaS App</div>
+<aside class="sidebar" aria-label="Sidebar">
+  <div class="sidebar-brand">
+    <app-logo [size]="22" />
+  </div>
+
+  <!-- Workspace switcher -->
+  <div class="sidebar-section">
+    @if (workspaceState.status() === 'error' && !workspaceState.current()) {
+      <div class="switcher-error" role="alert">
+        <span>Couldn't load workspaces.</span>
+        <button type="button" class="link-button" (click)="retryWorkspaces()">Retry</button>
+      </div>
+    } @else {
+      <button
+        type="button"
+        class="switcher"
+        data-testid="workspace-switcher"
+        [cdkMenuTriggerFor]="workspaceMenu"
+        [cdkMenuPosition]="switcherPositions"
+        [disabled]="!workspaceState.current()"
+        [attr.aria-label]="
+          workspaceState.current()
+            ? 'Current workspace: ' + workspaceState.current()!.name + '. Switch workspace'
+            : 'Loading workspaces'
+        "
+      >
+        @if (workspaceState.current(); as current) {
+          <span class="workspace-avatar" aria-hidden="true">{{ workspaceInitial(current.name) }}</span>
+          <span class="switcher-name">{{ current.name }}</span>
+          <app-icon name="chevrons-up-down" [size]="14" class="switcher-chevron" />
+        } @else {
+          <span class="workspace-avatar workspace-avatar--loading" aria-hidden="true"></span>
+          <span class="skeleton switcher-skeleton"></span>
+        }
+      </button>
+    }
+  </div>
+
+  <ng-template #workspaceMenu>
+    <div class="menu switcher-menu" cdkMenu>
+      <div class="menu-label" id="workspace-menu-label">Workspaces</div>
+      <div cdkMenuGroup aria-labelledby="workspace-menu-label">
+        @for (workspace of workspaceState.workspaces(); track workspace.id) {
+          <button
+            type="button"
+            class="menu-item"
+            cdkMenuItemRadio
+            [cdkMenuItemChecked]="workspace.id === workspaceState.currentId()"
+            (cdkMenuItemTriggered)="selectWorkspace(workspace.id)"
+          >
+            <span class="workspace-avatar workspace-avatar--sm" aria-hidden="true">
+              {{ workspaceInitial(workspace.name) }}
+            </span>
+            <span class="menu-item-text">{{ workspace.name }}</span>
+            @if (workspace.id === workspaceState.currentId()) {
+              <app-icon name="check" [size]="14" class="menu-check" />
+            }
+          </button>
+        }
+      </div>
+      <div class="menu-divider" role="separator"></div>
+      <button type="button" class="menu-item" cdkMenuItem (cdkMenuItemTriggered)="createWorkspace()">
+        <app-icon name="plus" [size]="14" />
+        <span class="menu-item-text">Create workspace</span>
+      </button>
+    </div>
+  </ng-template>
 
   <nav class="sidebar-nav" aria-label="Main navigation">
     @for (item of navItems; track item.path) {
@@ -7,14 +72,52 @@
         class="sidebar-link"
         [routerLink]="item.path"
         routerLinkActive="sidebar-link--active"
+        ariaCurrentWhenActive="page"
         [routerLinkActiveOptions]="{ exact: item.exact ?? false }"
       >
-        {{ item.label }}
+        <app-icon [name]="item.icon" />
+        <span>{{ item.label }}</span>
       </a>
     }
   </nav>
 
+  <!-- Account menu -->
   <div class="sidebar-footer">
-    <button class="logout-btn" (click)="onLogout()">Logout</button>
+    <button
+      type="button"
+      class="account-trigger"
+      data-testid="account-menu"
+      [cdkMenuTriggerFor]="accountMenu"
+      [cdkMenuPosition]="accountPositions"
+      aria-label="Account menu"
+      [disabled]="signingOut()"
+      [attr.aria-busy]="signingOut()"
+    >
+      <span class="account-avatar" aria-hidden="true">{{ initials() }}</span>
+      <span class="account-text">
+        @if (signingOut()) {
+          <span class="account-name" role="status">Signing out…</span>
+        } @else {
+          <span class="account-name">{{ displayName() }}</span>
+          @if (user()?.email && displayName() !== user()?.email) {
+            <span class="account-email">{{ user()?.email }}</span>
+          }
+        }
+      </span>
+      @if (signingOut()) {
+        <app-spinner class="account-spinner" />
+      }
+    </button>
   </div>
+
+  <ng-template #accountMenu>
+    <div class="menu account-menu" cdkMenu>
+      <div class="menu-label account-menu-email">Signed in as {{ user()?.email }}</div>
+      <div class="menu-divider" role="separator"></div>
+      <button type="button" class="menu-item" cdkMenuItem data-testid="logout" (cdkMenuItemTriggered)="onLogout()">
+        <app-icon name="logout" [size]="14" />
+        <span class="menu-item-text">Sign out</span>
+      </button>
+    </div>
+  </ng-template>
 </aside>

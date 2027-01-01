@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { LoginComponent } from './login.component';
 import { AuthService } from '../../service/auth.service';
@@ -128,5 +128,96 @@ describe('LoginComponent invitation context', () => {
     component.onSubmit();
 
     expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard');
+  });
+});
+
+describe('LoginComponent pending states', () => {
+  const authService = {
+    login: vi.fn(),
+    verifyMFA: vi.fn(),
+    resendMFAOtp: vi.fn(),
+    me: vi.fn(),
+  };
+
+  const create = () => {
+    TestBed.configureTestingModule({
+      imports: [LoginComponent],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: authService },
+        { provide: AuthState, useValue: { setUser: vi.fn() } },
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
+      ],
+    });
+    const fixture = TestBed.createComponent(LoginComponent);
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    fixture.detectChanges();
+    const component = fixture.componentInstance as any;
+    component.form.setValue({ email: 'bob@acme.test', password: 'secret', rememberMe: false });
+    return { fixture, component };
+  };
+
+  const submitButton = (fixture: { nativeElement: HTMLElement }) =>
+    fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it('stays pending through the profile fetch and ignores repeated submits', () => {
+    const profile = new Subject<unknown>();
+    authService.login.mockReturnValue(of({ data: { requiresMfa: false } }));
+    authService.me.mockReturnValue(profile);
+    const { fixture, component } = create();
+
+    component.onSubmit();
+    component.onSubmit();
+    fixture.detectChanges();
+
+    expect(authService.login).toHaveBeenCalledTimes(1);
+    expect(submitButton(fixture).disabled).toBe(true);
+    expect(submitButton(fixture).textContent).toContain('Signing in');
+  });
+
+  it('releases the pending state when the profile fetch fails', () => {
+    authService.login.mockReturnValue(of({ data: { requiresMfa: false } }));
+    authService.me.mockReturnValue(throwError(() => ({ status: 500 })));
+    const { fixture, component } = create();
+
+    component.onSubmit();
+    fixture.detectChanges();
+
+    expect(component.loading).toBe(false);
+    expect(submitButton(fixture).disabled).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Failed to fetch user profile.');
+  });
+
+  it('continues right after MFA success without an added delay, once', () => {
+    authService.login.mockReturnValue(of({ data: { requiresMfa: true, challengeId: 'ch-1' } }));
+    authService.verifyMFA.mockReturnValue(of({ data: {} }));
+    authService.me.mockReturnValue(of({ id: 'u1', email: 'bob@acme.test' }));
+    const { component } = create();
+
+    component.onSubmit();
+    component.onVerifyOtp('123456');
+    component.onVerifyOtp('123456');
+
+    expect(authService.verifyMFA).toHaveBeenCalledTimes(1);
+    expect(authService.me).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(Router).navigateByUrl).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('sends one MFA resend at a time and clears the pending state on failure', () => {
+    const resend = new Subject<unknown>();
+    authService.login.mockReturnValue(of({ data: { requiresMfa: true, challengeId: 'ch-1' } }));
+    authService.resendMFAOtp.mockReturnValue(resend);
+    const { component } = create();
+    component.onSubmit();
+
+    component.onResendOtp();
+    component.onResendOtp();
+    expect(authService.resendMFAOtp).toHaveBeenCalledTimes(1);
+    expect(component.resendingOtp).toBe(true);
+
+    resend.error({ error: { message: 'Too many requests' } });
+    expect(component.resendingOtp).toBe(false);
   });
 });

@@ -2,13 +2,14 @@ import { Component, inject, ViewChild, ChangeDetectorRef, OnInit } from '@angula
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
-import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '../../service/auth.service';
 import { AuthState } from '../../state/auth.state';
 import { OtpVerificationComponent } from './otp-verification/otp-verification.component';
 import { isInvitationReturnTo, safeReturnTo } from '../../utils/return-to';
+import { AuthLayoutComponent } from '../../shared/ui/auth-layout.component';
+import { SpinnerComponent } from '../../shared/ui/spinner.component';
+import { IconComponent } from '../../shared/ui/icon.component';
 
 @Component({
   selector: 'app-login',
@@ -16,13 +17,13 @@ import { isInvitationReturnTo, safeReturnTo } from '../../utils/return-to';
     ReactiveFormsModule,
     RouterLink,
     CommonModule,
-    MatCheckboxModule,
-    MatProgressSpinnerModule,
     OtpVerificationComponent,
+    AuthLayoutComponent,
+    SpinnerComponent,
+    IconComponent,
   ],
   standalone: true,
   templateUrl: './login.component.html',
-  styleUrl: './login.component.css',
 })
 export class LoginComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
@@ -35,8 +36,10 @@ export class LoginComponent implements OnInit {
   @ViewChild(OtpVerificationComponent)
   otpComponent!: OtpVerificationComponent;
 
+  /** True from submit until navigation (or failure), including the profile fetch. */
   protected loading = false;
   protected verifyingOtp = false;
+  protected resendingOtp = false;
 
   protected errorMessage: string | null = null;
   protected hidePassword = true;
@@ -114,9 +117,8 @@ export class LoginComponent implements OnInit {
       .subscribe({
         next: (res: any) => {
 
-          this.loading = false;
-
           if (res.data.requiresMfa) {
+            this.loading = false;
             this.showOtpChallenge = true;
 
             // IMPORTANT FIX
@@ -131,6 +133,8 @@ export class LoginComponent implements OnInit {
             return;
           }
 
+          // Stays loading through the profile fetch so the button cannot be
+          // pressed again before navigation.
           this.completeLogin();
         },
 
@@ -146,6 +150,10 @@ export class LoginComponent implements OnInit {
   }
 
   protected onVerifyOtp(code: string): void {
+    // A paste auto-submits; ignore repeats while verifying or after success.
+    if (this.verifyingOtp || this.otpSuccess) {
+      return;
+    }
 
     if (!this.challengeId) {
       this.errorMessage = 'Invalid MFA session.';
@@ -173,9 +181,8 @@ export class LoginComponent implements OnInit {
 
           this.cdr.detectChanges();
 
-          setTimeout(() => {
-            this.completeLogin();
-          }, 1000);
+          // The success message stays visible until navigation; no added delay.
+          this.completeLogin();
         },
 
         error: (err) => {
@@ -210,9 +217,12 @@ export class LoginComponent implements OnInit {
   }
 
   protected onResendOtp(): void {
-    if (!this.challengeId) {
+    if (!this.challengeId || this.resendingOtp) {
       return;
     }
+
+    this.resendingOtp = true;
+    this.errorMessage = null;
 
     this.authService
       .resendMFAOtp({
@@ -220,6 +230,7 @@ export class LoginComponent implements OnInit {
       })
       .subscribe({
         next: () => {
+          this.resendingOtp = false;
           this.otpComponent?.restartResendCooldown();
 
           this.otpErrorType = 'none';
@@ -228,6 +239,7 @@ export class LoginComponent implements OnInit {
         },
 
         error: (err) => {
+          this.resendingOtp = false;
 
           this.errorMessage = err?.error?.message || 'Failed to resend OTP.';
 
@@ -252,6 +264,7 @@ export class LoginComponent implements OnInit {
     this.authService.me().subscribe({
       next: (user) => {
         if (!user) {
+          this.failLogin();
           return;
         }
 
@@ -260,13 +273,19 @@ export class LoginComponent implements OnInit {
         this.router.navigateByUrl(this.returnTo ?? '/dashboard');
       },
 
-      error: () => {
-        this.errorMessage = 'Failed to fetch user profile.';
-
-        this.showOtpChallenge = false;
-
-        this.cdr.detectChanges();
-      },
+      error: () => this.failLogin(),
     });
+  }
+
+  /** Profile could not be loaded: release every pending state. */
+  private failLogin(): void {
+    this.loading = false;
+    this.verifyingOtp = false;
+    this.otpSuccess = false;
+    this.errorMessage = 'Failed to fetch user profile.';
+
+    this.showOtpChallenge = false;
+
+    this.cdr.detectChanges();
   }
 }

@@ -1,266 +1,158 @@
-<div class="auth-container">
-  <!-- Left Side: Abstract Geometric Background -->
-  <div class="auth-left-pane">
-    <div class="grid-overlay"></div>
-    <div class="glowing-circle circle-1"></div>
-    <div class="glowing-circle circle-2"></div>
+<app-auth-layout>
+  <header class="auth-heading">
+    <h1 class="auth-title">Create your account</h1>
+    <p class="auth-subtitle">Set up your WorkSphere account to join your team.</p>
+  </header>
 
-    <div class="illustration-content">
-      <div class="floating-cards">
-        <div class="floating-card c1">
-          <div class="card-header">
-            <span class="material-icons-outlined node-icon">hub</span>
-            <span class="card-title">Shared Workspaces</span>
-          </div>
-          <p class="card-desc">Collaborate in real-time with team members across projects.</p>
-        </div>
-        <div class="floating-card c2">
-          <div class="card-header">
-            <span class="material-icons-outlined node-icon">shield</span>
-            <span class="card-title">Enterprise Security</span>
-          </div>
-          <p class="card-desc">Keep your data secure with MFA, Passkeys, and SSO.</p>
-        </div>
-      </div>
-
-      <div class="intro-text">
-        <h2>Unify your workspace.</h2>
-        <p>
-          WorkSphere connects your tasks, documents, and teams in one beautifully integrated
-          environment.
-        </p>
-      </div>
+  <!-- Invitation missing/invalid: no email to register with -->
+  @if (missingEmail) {
+    <div class="alert alert-warning" role="alert">
+      <app-icon name="info" />
+      <span class="alert-body">
+        Registration requires a valid invitation. Please use the invitation link from your email.
+      </span>
     </div>
-  </div>
+  } @else {
+    <form class="form-stack" [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
+      <!-- Invited email (read-only, carried from the invitation flow) -->
+      <div class="field">
+        <label class="field-label" for="email">Email</label>
+        <input
+          id="email"
+          class="input"
+          type="email"
+          [value]="invitedEmail"
+          readonly
+          aria-readonly="true"
+          aria-describedby="email-hint"
+        />
+        <span class="field-hint" id="email-hint">The address your invitation was sent to.</span>
+      </div>
 
-  <!-- Right Side: Auth Form -->
-  <div class="auth-right-pane">
-    <div class="auth-card">
-      <header class="auth-header">
-        <div class="brand">
-          <svg
-            class="brand-logo"
-            width="32"
-            height="32"
-            viewBox="0 0 32 32"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <circle cx="16" cy="16" r="14" stroke="url(#logo-grad)" stroke-width="2.5" />
-            <circle cx="16" cy="16" r="7" fill="url(#logo-grad-inner)" />
-            <defs>
-              <linearGradient
-                id="logo-grad"
-                x1="2"
-                y1="2"
-                x2="30"
-                y2="30"
-                gradientUnits="userSpaceOnUse"
-              >
-                <stop stop-color="#2f80ed" />
-                <stop offset="1" stop-color="#0052cc" />
-              </linearGradient>
-              <linearGradient
-                id="logo-grad-inner"
-                x1="8"
-                y1="8"
-                x2="24"
-                y2="24"
-                gradientUnits="userSpaceOnUse"
-              >
-                <stop stop-color="#56ccf2" />
-                <stop offset="1" stop-color="#2f80ed" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <span class="brand-name">WorkSphere</span>
+      <div class="form-row">
+        <div class="field">
+          <label class="field-label" for="firstName">First name</label>
+          <input
+            id="firstName"
+            class="input"
+            type="text"
+            formControlName="firstName"
+            autocomplete="given-name"
+            aria-describedby="firstName-error"
+            [class.is-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid"
+            [attr.aria-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid"
+          />
+          <span id="firstName-error">
+            @if (
+              form.controls.firstName.touched &&
+              (form.controls.firstName.errors?.['required'] || form.controls.firstName.errors?.['pattern'])
+            ) {
+              <span class="field-error">First name is required</span>
+            } @else if (form.controls.firstName.touched && form.controls.firstName.errors?.['maxlength']) {
+              <span class="field-error">Use 50 characters or fewer</span>
+            }
+          </span>
         </div>
-        <h1 class="auth-title">Create your account</h1>
-        <p class="auth-subtitle">Join WorkSphere to start collaborating with your team.</p>
-      </header>
 
-      <!-- Invitation missing/invalid: no email to register with -->
-      <div class="alert alert-error" *ngIf="missingEmail">
-        <span class="material-icons-outlined alert-icon">error_outline</span>
-        <span class="alert-text">
-          Registration requires a valid invitation. Please use the invitation link from your
-          email.
+        <div class="field">
+          <label class="field-label" for="lastName">Last name</label>
+          <input
+            id="lastName"
+            class="input"
+            type="text"
+            formControlName="lastName"
+            autocomplete="family-name"
+            aria-describedby="lastName-error"
+            [class.is-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid"
+            [attr.aria-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid"
+          />
+          <span id="lastName-error">
+            @if (
+              form.controls.lastName.touched &&
+              (form.controls.lastName.errors?.['required'] || form.controls.lastName.errors?.['pattern'])
+            ) {
+              <span class="field-error">Last name is required</span>
+            } @else if (form.controls.lastName.touched && form.controls.lastName.errors?.['maxlength']) {
+              <span class="field-error">Use 50 characters or fewer</span>
+            }
+          </span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="username">
+          Username <span class="muted">(optional)</span>
+        </label>
+        <input
+          id="username"
+          class="input"
+          type="text"
+          formControlName="username"
+          autocomplete="username"
+          aria-describedby="username-error"
+          [class.is-invalid]="form.controls.username.touched && form.controls.username.invalid"
+          [attr.aria-invalid]="form.controls.username.touched && form.controls.username.invalid"
+        />
+        <span id="username-error">
+          @if (form.controls.username.touched && form.controls.username.errors?.['minlength']) {
+            <span class="field-error">Username must be at least 3 characters</span>
+          } @else if (form.controls.username.touched && form.controls.username.errors?.['maxlength']) {
+            <span class="field-error">Username must be 30 characters or fewer</span>
+          } @else if (form.controls.username.touched && form.controls.username.errors?.['pattern']) {
+            <span class="field-error">Username cannot contain spaces</span>
+          }
         </span>
       </div>
 
-      <form class="auth-form" *ngIf="!missingEmail" [formGroup]="form" (ngSubmit)="onSubmit()">
-        <!-- Invited Email (read-only, carried from the invitation flow) -->
-        <div class="auth-field">
-          <div class="input-wrapper">
-            <input
-              id="email"
-              class="auth-input auth-input--readonly"
-              type="email"
-              [value]="invitedEmail"
-              placeholder=" "
-              readonly
-              tabindex="-1"
-              aria-readonly="true"
-            />
-            <label for="email" class="auth-label">Email address</label>
-          </div>
+      <div class="field">
+        <label class="field-label" for="password">Password</label>
+        <div class="input-group">
+          <input
+            id="password"
+            class="input"
+            [type]="hidePassword ? 'password' : 'text'"
+            formControlName="password"
+            autocomplete="new-password"
+            aria-describedby="password-error"
+            [class.is-invalid]="form.controls.password.touched && form.controls.password.invalid"
+            [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid"
+          />
+          <button
+            class="input-group-action"
+            type="button"
+            (click)="togglePasswordVisibility()"
+            [attr.aria-label]="hidePassword ? 'Show password' : 'Hide password'"
+            [attr.aria-pressed]="!hidePassword"
+          >
+            <app-icon [name]="hidePassword ? 'eye' : 'eye-off'" />
+          </button>
         </div>
+        <span id="password-error">
+          @if (form.controls.password.touched && form.controls.password.errors?.['required']) {
+            <span class="field-error">Password is required</span>
+          }
+        </span>
+      </div>
 
-        <!-- Password Input -->
-        <div
-          class="auth-field"
-          [class.has-error]="form.controls.password.touched && form.controls.password.invalid"
-        >
-          <div class="input-wrapper">
-            <input
-              id="password"
-              class="auth-input"
-              [type]="hidePassword ? 'password' : 'text'"
-              formControlName="password"
-              placeholder=" "
-              required
-              autocomplete="new-password"
-            />
-            <label for="password" class="auth-label">Password</label>
-
-            <button
-              class="pw-toggle-btn"
-              type="button"
-              (click)="togglePasswordVisibility()"
-              [attr.aria-label]="hidePassword ? 'Show password' : 'Hide password'"
-              [attr.aria-pressed]="!hidePassword"
-            >
-              <span class="material-icons-outlined">
-                {{ hidePassword ? 'visibility_off' : 'visibility' }}
-              </span>
-            </button>
-          </div>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.password.touched && form.controls.password.errors?.['required']"
-          >
-            Password is required
-          </span>
+      @if (errorMessage) {
+        <div class="alert alert-error" role="alert">
+          <app-icon name="alert-circle" />
+          <span class="alert-body">{{ errorMessage }}</span>
         </div>
+      }
 
-        <!-- Username Input (optional) -->
-        <div
-          class="auth-field"
-          [class.has-error]="form.controls.username.touched && form.controls.username.invalid"
-        >
-          <div class="input-wrapper">
-            <input
-              id="username"
-              class="auth-input"
-              type="text"
-              formControlName="username"
-              placeholder=" "
-              autocomplete="username"
-            />
-            <label for="username" class="auth-label">Username (optional)</label>
-          </div>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.username.touched && form.controls.username.errors?.['minlength']"
-          >
-            Username must be at least 3 characters
-          </span>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.username.touched && form.controls.username.errors?.['maxlength']"
-          >
-            Username must be 30 characters or fewer
-          </span>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.username.touched && form.controls.username.errors?.['pattern']"
-          >
-            Username cannot contain spaces
-          </span>
-        </div>
+      <button class="btn btn-primary btn-block" type="submit" [disabled]="loading">
+        @if (loading) {
+          <app-spinner /> Creating account…
+        } @else {
+          Create account
+        }
+      </button>
+    </form>
+  }
 
-        <!-- First Name Input (required) -->
-        <div
-          class="auth-field"
-          [class.has-error]="form.controls.firstName.touched && form.controls.firstName.invalid"
-        >
-          <div class="input-wrapper">
-            <input
-              id="firstName"
-              class="auth-input"
-              type="text"
-              formControlName="firstName"
-              placeholder=" "
-              required
-              autocomplete="given-name"
-            />
-            <label for="firstName" class="auth-label">First name</label>
-          </div>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.firstName.touched && (form.controls.firstName.errors?.['required'] || form.controls.firstName.errors?.['pattern'])"
-          >
-            First name is required
-          </span>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.firstName.touched && form.controls.firstName.errors?.['maxlength']"
-          >
-            First name must be 50 characters or fewer
-          </span>
-        </div>
-
-        <!-- Last Name Input (required) -->
-        <div
-          class="auth-field"
-          [class.has-error]="form.controls.lastName.touched && form.controls.lastName.invalid"
-        >
-          <div class="input-wrapper">
-            <input
-              id="lastName"
-              class="auth-input"
-              type="text"
-              formControlName="lastName"
-              placeholder=" "
-              required
-              autocomplete="family-name"
-            />
-            <label for="lastName" class="auth-label">Last name</label>
-          </div>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.lastName.touched && (form.controls.lastName.errors?.['required'] || form.controls.lastName.errors?.['pattern'])"
-          >
-            Last name is required
-          </span>
-          <span
-            class="error-msg"
-            *ngIf="form.controls.lastName.touched && form.controls.lastName.errors?.['maxlength']"
-          >
-            Last name must be 50 characters or fewer
-          </span>
-        </div>
-
-        <!-- Error Alert -->
-        <div class="alert alert-error" *ngIf="errorMessage">
-          <span class="material-icons-outlined alert-icon">error_outline</span>
-          <span class="alert-text">{{ errorMessage }}</span>
-        </div>
-
-        <!-- Primary CTA Button -->
-        <button class="auth-button" type="submit" [disabled]="form.invalid || loading">
-          <span class="btn-text" *ngIf="!loading">Create account</span>
-          <span class="btn-loading" *ngIf="loading">
-            <mat-spinner diameter="18" color="accent"></mat-spinner>
-            <span>Please wait...</span>
-          </span>
-        </button>
-      </form>
-
-      <p class="auth-footer">
-        Already have an account?
-        <a class="auth-link" routerLink="/login" [queryParams]="signInQueryParams">Sign in</a>
-      </p>
-    </div>
-  </div>
-</div>
+  <p authFooter>
+    Already have an account?
+    <a routerLink="/login" [queryParams]="signInQueryParams">Sign in</a>
+  </p>
+</app-auth-layout>

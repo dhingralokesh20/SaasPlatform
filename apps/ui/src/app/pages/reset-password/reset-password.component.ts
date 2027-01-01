@@ -2,9 +2,11 @@ import { Component, inject, OnInit, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators, AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
 import { Router, ActivatedRoute, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '../../service/auth.service';
+import { AuthLayoutComponent } from '../../shared/ui/auth-layout.component';
+import { SpinnerComponent } from '../../shared/ui/spinner.component';
+import { IconComponent } from '../../shared/ui/icon.component';
 
 export const passwordsMatchValidator: ValidatorFn = (
   control: AbstractControl
@@ -25,11 +27,12 @@ export const passwordsMatchValidator: ValidatorFn = (
     ReactiveFormsModule,
     RouterLink,
     CommonModule,
-    MatProgressSpinnerModule,
+    AuthLayoutComponent,
+    SpinnerComponent,
+    IconComponent,
   ],
   standalone: true,
   templateUrl: './reset-password.component.html',
-  styleUrl: './reset-password.component.css',
 })
 export class ResetPasswordComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
