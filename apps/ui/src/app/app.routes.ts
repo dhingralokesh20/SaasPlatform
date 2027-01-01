@@ -13,25 +13,41 @@ import { authRedirectGuard } from './guards/auth-redirect.guard';
 import { guestGuard } from './guards/guest.guard';
 
 export const routes: Routes = [
-  { path: 'login', component: LoginComponent, canActivate: [authRedirectGuard] },
-  { path: 'register', component: RegisterComponent, canActivate: [authRedirectGuard] },
-  { path: 'forgot-password', component: ForgotPasswordComponent, canActivate: [guestGuard] },
-  { path: 'reset-password', component: ResetPasswordComponent, canActivate: [guestGuard] },
-  { path: 'accept-invitation', component: AcceptInvitationComponent },
+  { path: 'login', component: LoginComponent, canActivate: [authRedirectGuard], title: 'Sign in · WorkSphere' },
+  { path: 'register', component: RegisterComponent, canActivate: [authRedirectGuard], title: 'Create account · WorkSphere' },
+  { path: 'forgot-password', component: ForgotPasswordComponent, canActivate: [guestGuard], title: 'Reset password · WorkSphere' },
+  { path: 'reset-password', component: ResetPasswordComponent, canActivate: [guestGuard], title: 'Reset password · WorkSphere' },
+  { path: 'accept-invitation', component: AcceptInvitationComponent, title: 'Invitation · WorkSphere' },
+  {
+    path: 'onboarding',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/onboarding/onboarding.component').then((m) => m.OnboardingComponent),
+    title: 'Create workspace · WorkSphere',
+  },
   {
     path: '',
     component: DashboardLayoutComponent,
     canActivate: [authGuard],
     children: [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
-      { path: 'dashboard', component: DashboardComponent, data: { title: 'Dashboard' } },
-      { path: 'projects', component: ProjectsComponent, data: { title: 'Projects' } },
+      { path: 'dashboard', component: DashboardComponent, data: { title: 'Overview' }, title: 'Overview · WorkSphere' },
       {
         path: 'members',
         loadComponent: () =>
           import('./pages/members/members.component').then((m) => m.MembersComponent),
         data: { title: 'Members' },
+        title: 'Members · WorkSphere',
       },
+      {
+        path: 'invitations',
+        loadComponent: () =>
+          import('./pages/invitations/invitations.component').then((m) => m.InvitationsComponent),
+        data: { title: 'Invitations' },
+        title: 'Invitations · WorkSphere',
+      },
+      // Unfinished placeholders: reachable by URL, hidden from navigation.
+      { path: 'projects', component: ProjectsComponent, data: { title: 'Projects' } },
       { path: 'settings', component: SettingsComponent, data: { title: 'Settings' } },
     ],
   },

@@ -1,195 +1,96 @@
-<section class="page members">
-  <h2 class="page-title">Members</h2>
-  <p class="page-description">Invite people to your organization and manage pending invitations.</p>
-
-  <!-- Organization selection -->
-  @if (organizationsLoading()) {
-    <p class="muted" role="status">Loading organizations...</p>
-  } @else if (organizationsError(); as error) {
-    <div class="notice notice--error" role="alert">
-      {{ error }}
-      <button type="button" class="link-button" (click)="loadOrganizations()">Retry</button>
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">Members</h1>
+      <p class="page-description">People in {{ workspace()?.name ?? 'your workspace' }}.</p>
     </div>
-  } @else if (organizations().length === 0) {
-    <div class="empty-state" data-testid="no-organizations">
-      You are not an active member of any organization yet.
+    <a class="btn btn-primary" routerLink="/invitations">
+      <app-icon name="plus" [size]="14" /> Invite people
+    </a>
+  </header>
+
+  @if (!view().organizationId) {
+    @if (workspaceStatus() === 'loading' || workspaceStatus() === 'idle') {
+      <app-table-skeleton [columns]="3" label="Loading workspace…" />
+    } @else if (workspaceStatus() === 'error') {
+      <div class="alert alert-error" role="alert" data-testid="workspace-error">
+        <app-icon name="alert-circle" />
+        <div class="alert-body">
+          {{ workspaceError() }}
+          <button type="button" class="link-button" (click)="retryWorkspaces()">Retry</button>
+        </div>
+      </div>
+    } @else {
+      <app-empty-state
+        icon="users"
+        title="No workspace selected"
+        description="Select or create a workspace to see its members."
+      />
+    }
+  } @else if (view().loading) {
+    <app-table-skeleton [columns]="3" [rows]="3" label="Loading members…" data-testid="members-skeleton" />
+  } @else if (view().error) {
+    <div class="alert alert-error" role="alert">
+      <app-icon name="alert-circle" />
+      <div class="alert-body">
+        {{ view().error }}
+        <button type="button" class="link-button" (click)="retry()">Retry</button>
+      </div>
     </div>
   } @else {
-    <div class="field">
-      <label class="field-label" for="organization">Organization</label>
-      <select
-        id="organization"
-        class="select"
-        [ngModel]="selectedOrganizationId()"
-        (ngModelChange)="selectOrganization($event)"
+    <div class="alert alert-info" data-testid="members-scope-note">
+      <app-icon name="info" />
+      <div class="alert-body">
+        This list shows you and people who joined by accepting an invitation. Members added another
+        way, such as the workspace creator, are not listed yet.
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="table" data-testid="members-table">
+        <thead>
+          <tr>
+            <th scope="col">Member</th>
+            <th scope="col">Joined</th>
+            <th scope="col">Invited by</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (user(); as me) {
+            <tr>
+              <td class="cell-primary">
+                {{ me.email }} <span class="badge badge--accent badge--plain">You</span>
+              </td>
+              <td class="cell-secondary">—</td>
+              <td class="cell-secondary">—</td>
+            </tr>
+          }
+          @for (member of others(); track member.id) {
+            <tr>
+              <td class="cell-primary">{{ member.email }}</td>
+              <td class="cell-secondary">{{ member.acceptedAt | date: 'MMM d, y' }}</td>
+              <td class="cell-secondary">{{ member.invitedBy.email ?? '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (others().length === 0) {
+      <app-empty-state
+        data-testid="no-members"
+        icon="users"
+        title="No one else has joined yet"
+        description="People appear here after they accept an invitation."
       >
-        @for (org of organizations(); track org.id) {
-          <option [value]="org.id">{{ org.name }}</option>
-        }
-      </select>
-    </div>
+        <a class="btn btn-secondary" routerLink="/invitations">Send an invitation</a>
+      </app-empty-state>
+    }
 
-    <!-- Invite form -->
-    <form class="card" (ngSubmit)="submitInvitations()">
-      <h3 class="card-title">Invite people</h3>
-
-      <div class="field">
-        <label class="field-label" for="emails">
-          Email addresses <span class="muted">(up to {{ maxRecipients }}, separated by commas or new lines)</span>
-        </label>
-        <textarea
-          id="emails"
-          name="emails"
-          class="textarea"
-          rows="3"
-          placeholder="alice@example.com, bob@example.com"
-          [ngModel]="emailsInput()"
-          (ngModelChange)="onEmailsInput($event)"
-          [disabled]="submitting()"
-        ></textarea>
-        <p class="hint">
-          {{ recipients().length }} recipient{{ recipients().length === 1 ? '' : 's' }}
-        </p>
-
-        @if (tooManyRecipients()) {
-          <p class="field-error" role="alert">
-            You can invite at most {{ maxRecipients }} people at a time.
-          </p>
-        }
-        @if (invalidRecipients().length > 0) {
-          <p class="field-error" role="alert">
-            Not valid email addresses: {{ invalidRecipients().join(', ') }}
-          </p>
-        }
-      </div>
-
-      @if (submitError(); as error) {
-        <div class="notice notice--error" role="alert">{{ error }}</div>
-      }
-
-      @if (recipientErrors().length > 0) {
-        <ul class="recipient-errors" data-testid="recipient-errors">
-          @for (error of recipientErrors(); track error.email) {
-            <li>
-              <strong>{{ error.email }}</strong>: {{ recipientErrorLabels[error.code] ?? error.code }}
-            </li>
-          }
-        </ul>
-      }
-
-      @if (submitSuccess(); as success) {
-        <div class="notice notice--success" role="status">{{ success }}</div>
-      }
-
-      <button class="button" type="submit" [disabled]="!canSubmit()">
-        {{ submitting() ? 'Sending...' : 'Send invitations' }}
-      </button>
-    </form>
-
-    <!-- Invitation list -->
-    <div class="card">
-      <div class="list-header">
-        <h3 class="card-title">Invitations</h3>
-        <div class="filters" role="group" aria-label="Filter by status">
-          @for (filter of statusFilters; track filter.value) {
-            <button
-              type="button"
-              class="filter"
-              [class.filter--active]="statusFilter() === filter.value"
-              [attr.aria-pressed]="statusFilter() === filter.value"
-              (click)="setStatusFilter(filter.value)"
-            >
-              {{ filter.label }}
-            </button>
-          }
-        </div>
-      </div>
-
-      @if (rowMessage(); as message) {
-        <div class="notice" [class.notice--error]="message.error" [class.notice--success]="!message.error" role="status">
-          {{ message.text }}
-        </div>
-      }
-
-      @if (listLoading()) {
-        <p class="muted" role="status">Loading invitations...</p>
-      } @else if (listError(); as error) {
-        <div class="notice notice--error" role="alert">
-          {{ error }}
-          <button type="button" class="link-button" (click)="loadInvitations()">Retry</button>
-        </div>
-      } @else if (invitations().length === 0) {
-        <div class="empty-state" data-testid="no-invitations">No invitations found.</div>
-      } @else {
-        <div class="table-wrapper">
-          <table class="table">
-            <thead>
-              <tr>
-                <th scope="col">Email</th>
-                <th scope="col">Status</th>
-                <th scope="col">Sent</th>
-                <th scope="col">Expires</th>
-                <th scope="col"><span class="visually-hidden">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (invitation of invitations(); track invitation.id) {
-                <tr>
-                  <td>{{ invitation.email }}</td>
-                  <td>
-                    <span class="status status--{{ invitation.status.toLowerCase() }}">
-                      {{ invitation.status }}
-                    </span>
-                  </td>
-                  <td>{{ invitation.lastSentAt | date: 'medium' }}</td>
-                  <td>{{ invitation.expiresAt | date: 'medium' }}</td>
-                  <td class="actions">
-                    @if (invitation.status === 'PENDING') {
-                      <button
-                        type="button"
-                        class="link-button"
-                        [disabled]="isBusy(invitation.id)"
-                        (click)="resend(invitation)"
-                      >
-                        Resend
-                      </button>
-                      <button
-                        type="button"
-                        class="link-button link-button--danger"
-                        [disabled]="isBusy(invitation.id)"
-                        (click)="revoke(invitation)"
-                      >
-                        Revoke
-                      </button>
-                    } @else if (invitation.status === 'EXPIRED' || invitation.status === 'REVOKED') {
-                      <button
-                        type="button"
-                        class="link-button"
-                        [disabled]="isBusy(invitation.id)"
-                        (click)="reinvite(invitation)"
-                      >
-                        Re-invite
-                      </button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
-
-        <div class="pager" data-testid="pager">
-          <span class="muted">Showing {{ pageStart() }}–{{ pageEnd() }} of {{ total() }}</span>
-          <div class="pager-buttons">
-            <button type="button" class="filter" data-testid="previous-page" [disabled]="!hasPreviousPage()" (click)="previousPage()">
-              Previous
-            </button>
-            <button type="button" class="filter" data-testid="next-page" [disabled]="!hasNextPage()" (click)="nextPage()">
-              Next
-            </button>
-          </div>
-        </div>
-      }
-    </div>
+    @if (truncated()) {
+      <p class="muted text-sm">
+        Showing the first {{ view().joined.length }} of {{ view().total }} people who joined by invitation.
+      </p>
+    }
   }
 </section>

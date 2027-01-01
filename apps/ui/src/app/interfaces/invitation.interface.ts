@@ -68,6 +68,18 @@ export interface Organization {
   name: string;
   slug: string;
   status: string;
+  description?: string | null;
+}
+
+export interface CreateOrganizationInput {
+  name: string;
+  slug: string;
+  description?: string;
+}
+
+export interface CreateOrganizationResult {
+  organization: Organization;
+  membership: { id: string; organizationId: string; status: string };
 }
 
 export interface ApiErrorBody {

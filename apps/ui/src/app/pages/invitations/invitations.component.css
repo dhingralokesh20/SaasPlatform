@@ -1,0 +1,28 @@
+.invite-panel .section-title {
+  font-size: var(--ws-text-lg);
+}
+
+.invite-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.recipient-errors {
+  margin: var(--ws-space-2) 0 0;
+  padding-left: 18px;
+}
+
+.revoke-button {
+  color: var(--ws-error);
+}
+
+.revoke-button:hover:not(:disabled) {
+  background: var(--ws-error-bg);
+  color: var(--ws-error);
+}
+
+@media (max-width: 640px) {
+  .invite-actions .btn {
+    width: 100%;
+  }
+}

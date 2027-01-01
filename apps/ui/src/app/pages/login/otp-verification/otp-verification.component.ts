@@ -21,12 +21,13 @@ import {
   FormGroup,
   Validators,
 } from '@angular/forms';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { SpinnerComponent } from '../../../shared/ui/spinner.component';
+import { IconComponent } from '../../../shared/ui/icon.component';
 
 @Component({
   selector: 'app-otp-verification',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, MatProgressSpinnerModule],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, SpinnerComponent, IconComponent],
   templateUrl: './otp-verification.component.html',
   styleUrl: './otp-verification.component.css',
 })
@@ -35,6 +36,9 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
   @Input() verificationType: 'mfa' | 'reset' | 'email' = 'mfa';
 
   @Input() loading = false;
+
+  /** A resend request is in flight. */
+  @Input() resending = false;
 
   @Input() success = false;
   @Input() successMessage = 'Verification successful. Continuing...';
@@ -207,7 +211,7 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
   }
 
   protected onResend(): void {
-    if (this.resendDisabled) {
+    if (this.resendDisabled || this.resending) {
       return;
     }
 
@@ -232,6 +236,9 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
         this.resendDisabled = false;
         this.clearCooldown();
       }
+
+      // Zoneless app: timers do not trigger change detection on their own.
+      this.cdr.markForCheck();
     }, 1000);
   }
 
@@ -264,6 +271,7 @@ export class OtpVerificationComponent implements OnInit, OnChanges, AfterViewIni
 
     setTimeout(() => {
       this.isShaking = false;
+      this.cdr.markForCheck();
     }, 500);
   }
 }

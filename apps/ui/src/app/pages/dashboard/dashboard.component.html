@@ -1,22 +1,98 @@
-<section class="dashboard">
-  <header class="dashboard-header">
-    <h2 class="dashboard-title">Welcome back</h2>
-    <p class="dashboard-subtitle">Here is your workspace overview</p>
+<section class="page">
+  <header class="page-header">
+    <div>
+      <h1 class="page-title">{{ greeting() }}</h1>
+      <p class="page-description">
+        @if (workspace(); as workspace) {
+          You're working in <strong>{{ workspace.name }}</strong>.
+        } @else {
+          Your workspace overview.
+        }
+      </p>
+    </div>
   </header>
 
-  @if (joinedOrganization) {
-    <div class="joined-banner" role="status">
-      You joined <strong>{{ joinedOrganization }}</strong>.
-      <a [routerLink]="['/members']" [queryParams]="{ organizationId: joinedOrganizationId }">View members</a>
-    </div>
-  }
+  @if (workspace(); as workspace) {
+    <div class="overview-grid">
+      <section class="panel" aria-labelledby="workspace-details-title">
+        <div class="panel-body">
+          <h2 class="section-title" id="workspace-details-title">Workspace</h2>
+          <dl class="details">
+            <div>
+              <dt>Name</dt>
+              <dd>{{ workspace.name }}</dd>
+            </div>
+            <div>
+              <dt>Identifier</dt>
+              <dd class="mono">{{ workspace.slug }}</dd>
+            </div>
+            @if (workspace.description) {
+              <div>
+                <dt>Description</dt>
+                <dd>{{ workspace.description }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+      </section>
 
-  <div class="dashboard-stats">
-    @for (stat of stats; track stat.label) {
-      <article class="stat-card">
-        <p class="stat-card-label">{{ stat.label }}</p>
-        <p class="stat-card-value">{{ stat.value }}</p>
-      </article>
-    }
-  </div>
+      <section class="panel" aria-labelledby="pending-title">
+        <div class="panel-body">
+          <h2 class="section-title" id="pending-title">Pending invitations</h2>
+          <div class="metric" data-testid="pending-count">
+            @if (pending().loading) {
+              <span class="metric-skeleton" role="status">
+                <span class="visually-hidden">Loading pending invitations…</span>
+                <span class="skeleton skeleton--pulse metric-skeleton-value" aria-hidden="true"></span>
+              </span>
+            } @else if (pending().count === null) {
+              <span class="muted text-sm">Unavailable right now.</span>
+            } @else {
+              <span class="metric-value">{{ pending().count }}</span>
+              <span class="muted text-sm">awaiting a response</span>
+            }
+          </div>
+          <a class="panel-link" routerLink="/invitations">Manage invitations →</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="section" aria-labelledby="next-steps-title">
+      <h2 class="section-title" id="next-steps-title">Get started</h2>
+      <div class="actions-list">
+        <a class="action-row" routerLink="/invitations">
+          <span class="action-icon"><app-icon name="mail" /></span>
+          <span class="action-text">
+            <span class="action-title">Invite your team</span>
+            <span class="action-description">Send invitations by email. Links expire automatically.</span>
+          </span>
+        </a>
+        <a class="action-row" routerLink="/members">
+          <span class="action-icon"><app-icon name="users" /></span>
+          <span class="action-text">
+            <span class="action-title">See who has joined</span>
+            <span class="action-description">Review people who accepted an invitation.</span>
+          </span>
+        </a>
+      </div>
+    </section>
+  } @else if (workspaceStatus() === 'error') {
+    <div class="alert alert-error" role="alert">
+      <app-icon name="alert-circle" />
+      <div class="alert-body">
+        {{ workspaceError() }}
+        <button type="button" class="link-button" (click)="retryWorkspaces()">Retry</button>
+      </div>
+    </div>
+  } @else if (workspaceStatus() === 'ready') {
+    <app-empty-state
+      icon="home"
+      title="You're not part of a workspace yet"
+      description="Create a workspace, or accept an invitation from your email."
+    >
+      <a class="btn btn-primary" routerLink="/onboarding">Create workspace</a>
+    </app-empty-state>
+  } @else {
+    <app-page-skeleton />
+  }
 </section>

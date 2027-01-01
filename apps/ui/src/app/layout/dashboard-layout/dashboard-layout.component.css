@@ -2,15 +2,78 @@
   min-height: 100vh;
 }
 
+.shell-sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 30;
+  width: var(--ws-sidebar-width);
+}
+
 .shell-body {
-  margin-left: 240px;
+  margin-left: var(--ws-sidebar-width);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .shell-content {
   flex: 1;
-  padding: 1.5rem;
-  background: #f9fafb;
+  padding: var(--ws-space-5) var(--ws-space-6) var(--ws-space-6);
+  min-width: 0;
+}
+
+.shell-content:focus {
+  outline: none;
+}
+
+.shell-scrim {
+  display: none;
+}
+
+.skip-link {
+  position: absolute;
+  top: -40px;
+  left: 8px;
+  z-index: 100;
+  padding: 6px 10px;
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-accent);
+  color: #fff;
+}
+
+.skip-link:focus {
+  top: 8px;
+  color: #fff;
+}
+
+@media (max-width: 768px) {
+  /* Hidden (not just off-screen) while closed, so it leaves the tab order. */
+  .shell-sidebar {
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.18s ease, visibility 0s linear 0.18s;
+  }
+
+  .shell--nav-open .shell-sidebar {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.18s ease;
+  }
+
+  .shell-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgba(32, 35, 45, 0.32);
+  }
+
+  .shell-body {
+    margin-left: 0;
+  }
+
+  .shell-content {
+    padding: var(--ws-space-4);
+  }
 }

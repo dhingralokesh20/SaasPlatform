@@ -1,3 +1,20 @@
 <header class="topbar">
-  <h1 class="topbar-title">{{ title() }}</h1>
+  <button
+    type="button"
+    class="btn btn-ghost btn-icon topbar-menu"
+    aria-controls="app-sidebar"
+    [attr.aria-expanded]="navOpen()"
+    aria-label="Toggle navigation"
+    (click)="toggleNav.emit()"
+  >
+    <app-icon name="menu" />
+  </button>
+
+  <nav class="topbar-crumbs" aria-label="Breadcrumb">
+    @if (workspace(); as workspace) {
+      <span class="topbar-workspace">{{ workspace.name }}</span>
+      <span class="topbar-separator" aria-hidden="true">/</span>
+    }
+    <span class="topbar-title" aria-current="page">{{ title() }}</span>
+  </nav>
 </header>

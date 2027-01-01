@@ -2,9 +2,11 @@ import { Component, inject, ChangeDetectorRef } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '../../service/auth.service';
+import { AuthLayoutComponent } from '../../shared/ui/auth-layout.component';
+import { SpinnerComponent } from '../../shared/ui/spinner.component';
+import { IconComponent } from '../../shared/ui/icon.component';
 
 @Component({
   selector: 'app-forgot-password',
@@ -12,11 +14,12 @@ import { AuthService } from '../../service/auth.service';
     ReactiveFormsModule,
     RouterLink,
     CommonModule,
-    MatProgressSpinnerModule,
+    AuthLayoutComponent,
+    SpinnerComponent,
+    IconComponent,
   ],
   standalone: true,
   templateUrl: './forgot-password.component.html',
-  styleUrl: './forgot-password.component.css',
 })
 export class ForgotPasswordComponent {
   private readonly fb = inject(FormBuilder);

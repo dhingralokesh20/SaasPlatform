@@ -2,11 +2,13 @@ import { Component, inject, ChangeDetectorRef, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 
 import { AuthService } from '../../service/auth.service';
 import { AuthState } from '../../state/auth.state';
 import { safeReturnTo } from '../../utils/return-to';
+import { AuthLayoutComponent } from '../../shared/ui/auth-layout.component';
+import { SpinnerComponent } from '../../shared/ui/spinner.component';
+import { IconComponent } from '../../shared/ui/icon.component';
 
 @Component({
   selector: 'app-register',
@@ -15,10 +17,11 @@ import { safeReturnTo } from '../../utils/return-to';
     ReactiveFormsModule,
     RouterLink,
     CommonModule,
-    MatProgressSpinnerModule,
+    AuthLayoutComponent,
+    SpinnerComponent,
+    IconComponent,
   ],
   templateUrl: './register.component.html',
-  styleUrl: './register.component.css',
 })
 export class RegisterComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
