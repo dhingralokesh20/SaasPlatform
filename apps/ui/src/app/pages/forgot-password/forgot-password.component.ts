@@ -47,13 +47,11 @@ export class ForgotPasswordComponent {
       .forgotPassword({ email })
       .subscribe({
         next: (res: any) => {
-          console.log('FORGOT PASSWORD RESPONSE', res);
           this.loading = false;
           this.success = true;
           this.cdr.detectChanges();
         },
         error: (err) => {
-          console.log('FORGOT PASSWORD ERROR', err);
           this.loading = false;
           
           // Match existing LoginComponent error structure

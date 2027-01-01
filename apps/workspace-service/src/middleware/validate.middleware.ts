@@ -35,7 +35,19 @@ export const validate = (
         }),
       );
     }
-    req[target] = result.data;
+    if (target === "query") {
+      // Express 5 exposes `req.query` as a getter-only property,
+      // so it must be redefined rather than assigned directly.
+      Object.defineProperty(req, "query", {
+        value: result.data,
+        configurable: true,
+        enumerable: true,
+        writable: true,
+      });
+    } else {
+      req[target] = result.data;
+    }
+
     next();
   };
 };

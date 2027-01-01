@@ -86,7 +86,7 @@ User.init(
       type: DataTypes.DATE,
       allowNull: true,
     },
-    
+
     createdAt: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW,

@@ -4,6 +4,13 @@
     <p class="dashboard-subtitle">Here is your workspace overview</p>
   </header>
 
+  @if (joinedOrganization) {
+    <div class="joined-banner" role="status">
+      You joined <strong>{{ joinedOrganization }}</strong>.
+      <a [routerLink]="['/members']" [queryParams]="{ organizationId: joinedOrganizationId }">View members</a>
+    </div>
+  }
+
   <div class="dashboard-stats">
     @for (stat of stats; track stat.label) {
       <article class="stat-card">

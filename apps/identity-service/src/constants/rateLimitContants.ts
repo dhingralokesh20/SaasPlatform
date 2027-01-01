@@ -18,4 +18,14 @@ export const RATE_LIMITS = {
     limit: 3,
     windowSeconds: 15 * 60,
   },
+
+  CHECK_USER: {
+    limit: 30,
+    windowSeconds: 15 * 60,
+  },
+
+  REGISTER: {
+    limit: 20,
+    windowSeconds: 60 * 60,
+  },
 } as const;

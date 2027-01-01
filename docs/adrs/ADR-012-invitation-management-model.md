@@ -194,14 +194,31 @@ This workflow is not yet implemented.
 - Asynchronous delivery may be delayed.
 - Sensitive token material must be protected across the notification pipeline.
 
+## Implementation Update (invitation lifecycle MVP)
+
+Creation, listing, acceptance, revocation, resend and expiration handling are
+now implemented. See `docs/architecture/workspace-service/invitation-lifecycle.md`
+for the contracts, concurrency guarantees and policy decisions.
+
+Resolved since the original decision:
+
+- Expired PENDING invitations no longer block reinvitation (migration 010
+  expires existing ones; creation expires lapsed rows in-transaction).
+- A partial unique index enforces one PENDING invitation per organization and
+  email; a unique index covers `tokenHash`.
+- Membership validation distinguishes ACTIVE, SUSPENDED and REMOVED.
+- Redemption is single-use and serialized with row-level locks; resend
+  replaces the token hash atomically with its outbox event.
+- Invitation operations are rate limited.
+
 ## Current Limitations
 
-- Only invitation creation is implemented.
-- Pending-invitation validation does not currently consider expiration timestamps.
-- Duplicate-invitation checks occur before the creation transaction and are not protected by an appropriate database uniqueness constraint.
-- Membership validation does not distinguish active memberships from removed or suspended memberships.
 - Plaintext invitation URLs remain in persisted notification-related payloads.
-- Single-use token redemption is not yet enforced.
+- Acceptance trusts the authenticated (JWT) email; Identity does not verify
+  email ownership, so token possession is the only proof of mailbox control.
+- No invitation permissions beyond active membership (no RBAC).
+- Expiry is persisted lazily; there is no cleanup job.
+- Decline is not implemented.
 
 ## Future Improvements
 

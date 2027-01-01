@@ -15,32 +15,32 @@ export class HttpClientService {
 
   constructor(private http: HttpClient) {}
 
-  get<T>(url: string) {
+  get<T>(url: string, baseUrl: string = this.baseUrl) {
     return this.http.get<T>(
-      `${this.baseUrl}${url}`,
+      `${baseUrl}${url}`,
       this.options,
     );
   }
 
-  post<T>(url: string, body: any) {
+  post<T>(url: string, body: any, baseUrl: string = this.baseUrl) {
     return this.http.post<T>(
-      `${this.baseUrl}${url}`,
+      `${baseUrl}${url}`,
       body,
       this.options,
     );
   }
 
-  put<T>(url: string, body: any) {
+  put<T>(url: string, body: any, baseUrl: string = this.baseUrl) {
     return this.http.put<T>(
-      `${this.baseUrl}${url}`,
+      `${baseUrl}${url}`,
       body,
       this.options,
     );
   }
 
-  delete<T>(url: string) {
+  delete<T>(url: string, baseUrl: string = this.baseUrl) {
     return this.http.delete<T>(
-      `${this.baseUrl}${url}`,
+      `${baseUrl}${url}`,
       this.options,
     );
   }

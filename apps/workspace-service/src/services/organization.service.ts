@@ -26,6 +26,7 @@ export class OrganizationService {
 
   async createOrganization(
     userId: string,
+    email: string,
     data: {
       name: string;
       slug: string;
@@ -73,6 +74,7 @@ export class OrganizationService {
         const membership = await this.membershipRepository.createMembership(
           {
             userId,
+            email,
             organizationId: organization.id,
             status: "ACTIVE",
           },

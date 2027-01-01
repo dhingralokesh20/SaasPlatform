@@ -1,5 +1,6 @@
-import { Transaction } from "sequelize";
+import { Transaction, LOCK } from "sequelize";
 
 export interface RepositoryOptions {
   transaction?: Transaction;
+  lock?: LOCK;
 }

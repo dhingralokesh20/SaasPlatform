@@ -218,11 +218,24 @@ Local availability must not be confused with guaranteed consistency.
 - Reconciliation requirements.
 - Security implications when account statuses become stale.
 
+## Implementation Update (USER_REGISTERED projection)
+
+Identity Service writes a `USER_REGISTERED` outbox event in the same
+transaction as the user and session. Workspace Service consumes
+`identity.events` as consumer group `workspace-identity-service` and creates
+the `platform_users` row together with a `processed_events` inbox row in one
+transaction (`ON CONFLICT DO NOTHING` on both), so redelivery and concurrent
+duplicates are idempotent and an existing projection is never overwritten by a
+replayed registration. Invitation acceptance returns
+`USER_PROJECTION_UNAVAILABLE` (HTTP 409) while the projection is missing. See
+`docs/architecture/workspace-service/invitation-lifecycle.md`.
+
 ## Current Limitations
 
-- User synchronization is currently script-driven rather than event-driven.
-- Newly registered users are not automatically projected into Workspace Service.
+- Only registration is event-driven; the sync script remains the backfill for
+  users registered before the consumer existed (beyond Kafka retention).
 - Account suspension and profile changes are not automatically propagated.
+- Malformed identity events are logged and skipped (no Workspace DLQ).
 - The synchronization script loads all source users into memory.
 - Users missing from the source database are not explicitly reconciled.
 - Projection records do not track source versions.

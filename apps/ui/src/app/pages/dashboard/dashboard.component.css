@@ -50,3 +50,19 @@
     grid-template-columns: 1fr;
   }
 }
+
+.joined-banner {
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid #bbf7d0;
+  border-radius: 0.5rem;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 0.9375rem;
+}
+
+.joined-banner a {
+  margin-left: 0.5rem;
+  color: #15803d;
+  font-weight: 600;
+}

@@ -14,6 +14,7 @@ export class OrganizationController {
 
     const organization = await organizationService.createOrganization(
       req.user!.userId,
+      req.user!.email,
       req.body,
       idempotencyKey,
     );

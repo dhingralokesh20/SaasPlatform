@@ -23,7 +23,7 @@ import { comparePassword, hashPassword } from "../utils/password";
 import { envConfig } from "../config/env.config";
 import { compareRefreshToken, hashRefreshToken } from "../utils/refresh-token";
 import { sequelize } from "../db/sequelize";
-import { Transaction } from "sequelize";
+import { Transaction, UniqueConstraintError } from "sequelize";
 import { SuccessMessage } from "../errors/SuccessConfig";
 import { generateResetToken, hashToken } from "../utils/crypto";
 import { LoginStateMachine } from "../state-machine/auth/login/LoginStateMachine";
@@ -42,7 +42,9 @@ const sessionRepository = new SessionRepository();
 import {
   EventTypes,
   PasswordResetRequestedPayload,
-  AggregateTypes
+  AggregateTypes,
+  UserRegisteredPayload,
+  UserRegisteredPayloadSchema,
 } from "@worksphere/shared-contracts";
 
 export class AuthService {
@@ -145,10 +147,25 @@ export class AuthService {
   registerUser = async (userData: {
     email: string;
     password: string;
-    username: string;
-    firstName: string;
-    lastName: string;
-  }) => {
+    username?: string;
+    firstName?: string;
+    lastName?: string;
+  }, clientIp: string = "unknown") => {
+    const registerLimit = await rateLimitService.consume({
+      key: rateLimitKey("register", clientIp),
+      limit: RATE_LIMITS.REGISTER.limit,
+      windowSeconds: RATE_LIMITS.REGISTER.windowSeconds,
+    });
+
+    if (!registerLimit.allowed) {
+      throw new AppError({
+        ...RateLimitExceededError,
+        data: {
+          retryAfterSeconds: registerLimit.retryAfterSeconds,
+        },
+      });
+    }
+
     const transaction = await sequelize.transaction();
 
     try {
@@ -161,13 +178,15 @@ export class AuthService {
         throw new AppError(UserAlreadyExistsError);
       }
 
-      // check if the username is available or not
-      const existingUsername = await userRepository.findUserByUsername(
-        userData.username,
-      );
+      // Username is optional; Sequelize rejects `undefined` in a WHERE clause.
+      if (userData.username) {
+        const existingUsername = await userRepository.findUserByUsername(
+          userData.username,
+        );
 
-      if (existingUsername) {
-        throw new AppError(UserNameAlreadyTakenError);
+        if (existingUsername) {
+          throw new AppError(UserNameAlreadyTakenError);
+        }
       }
       const passwordHash = await hashPassword(userData.password);
 
@@ -175,9 +194,9 @@ export class AuthService {
       const user = await userRepository.create(
         {
           email: userData.email,
-          username: userData.username,
-          firstName: userData.firstName,
-          lastName: userData.lastName,
+          username: userData.username ?? null,
+          firstName: userData.firstName ?? null,
+          lastName: userData.lastName ?? null,
           passwordHash,
         },
         { transaction },
@@ -187,6 +206,26 @@ export class AuthService {
         user.id,
         user.email,
         transaction,
+      );
+
+      // Same transaction as the user and session rows: the projection event
+      // exists if and only if the account does.
+      const payload: UserRegisteredPayload = UserRegisteredPayloadSchema.parse({
+        userId: user.id,
+        email: user.email,
+        firstName: user.firstName ?? null,
+        lastName: user.lastName ?? null,
+        status: user.status ?? "ACTIVE",
+      });
+
+      await outboxEventService.createEvent(
+        {
+          eventType: EventTypes.USER_REGISTERED,
+          aggregateType: AggregateTypes.USER,
+          aggregateId: user.id,
+          payload,
+        },
+        { transaction },
       );
 
       await transaction.commit();
@@ -203,6 +242,19 @@ export class AuthService {
       };
     } catch (error) {
       await transaction.rollback();
+
+      // A concurrent registration can pass the pre-checks above; the unique
+      // constraints decide, and the loser gets the same business error.
+      if (error instanceof UniqueConstraintError) {
+        const fields = Object.keys(error.fields ?? {});
+
+        throw new AppError(
+          fields.includes("username")
+            ? UserNameAlreadyTakenError
+            : UserAlreadyExistsError,
+        );
+      }
+
       throw error;
     }
   };
